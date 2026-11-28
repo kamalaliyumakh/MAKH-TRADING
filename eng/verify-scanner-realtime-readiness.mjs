@@ -48,7 +48,17 @@ const checks = [
   { id: 'revocation-e2e', passed: e2e.includes('Revok') && e2e.includes('SignalR') && acceptance.includes('suppresses sequence 13'), detail: 'Controlled end-to-end evidence proves delivery followed by revocation suppression.' },
   { id: 'load-chaos-ordering', passed: chaos.includes('AccountCount = 100') && chaos.includes('MessagesPerAccount = 20') && chaos.includes('ConcurrentDispatchPreservesAccountOrderAndRecoversInjectedFailures') && acceptance.includes('118 injected transient failures'), detail: 'Deterministic concurrent load/chaos preserves per-account ordering.' },
   { id: 'correction-replay', passed: replay.includes('RunsPerAccount = 20') && replay.includes('DuplicateCount') && replay.includes('LineageViolations'), detail: 'Reordered correction replay remains lineage-safe and duplicate-tolerant.' },
-  { id: 'predecessors-and-hosted-boundary', passed: service.scannerServiceAccepted === false && ui.scannerUiAccepted === false && acceptance.includes('Multi-Replica Hosted Certification Pending'), detail: 'Service/UI acceptance and multi-replica hosted certification remain unavailable.' },
+  { id: 'predecessors-and-hosted-boundary', passed:
+    service.scope === 'WBS 5.5 Scanner Service readiness' &&
+    ui.scope === 'WBS 5.6 Scanner UI readiness' &&
+    [service, ui].every((manifest) => manifest.localControls === 'PASS' &&
+      manifest.paperTradingAuthorityCreated === false &&
+      manifest.liveTradingAuthorityCreated === false) &&
+    service.scannerServiceAccepted === false && service.hostedCertificationAccepted === false &&
+    service.orderAuthorityCreated === false && ui.scannerUiAccepted === false &&
+    ui.hostedIntegrationAccepted === false && ui.orderControlsPresent === false &&
+    acceptance.includes('Multi-Replica Hosted Certification Pending'),
+    detail: 'Local predecessor evidence does not confer hosted acceptance or trading authority.' },
 ];
 const failed = checks.filter((check) => !check.passed);
 if (failed.length) throw new Error(`Scanner real-time readiness failed: ${failed.map((check) => check.id).join(', ')}`);
@@ -68,6 +78,8 @@ const manifest = {
   localControls: 'PASS',
   readinessDecision: 'Local Real-Time Ready / Multi-Replica Hosted Certification Pending',
   scannerRealtimeAccepted: false,
+  scannerServiceFreshTestsReported: service.freshTestsPassed === true &&
+    ui.scannerServiceFreshTestsReported === true,
   multiReplicaCertified: false,
   hostedCertificationAccepted: false,
   deploymentAuthorized: false,

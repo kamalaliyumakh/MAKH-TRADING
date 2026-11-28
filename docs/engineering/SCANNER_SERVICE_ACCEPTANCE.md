@@ -35,7 +35,7 @@ Status: In progress — 93%
 - All 381 backend tests pass: 325 architecture/domain/application tests and 56 API security tests.
 - PostgreSQL 17.10 smoke passes all ten migrations and proves correction reason, self-reference and one-direct-successor constraints.
 - Scanner service remains deterministic, provider-neutral and separate from order/risk authority.
-- The new cases are authored but not represented as executed evidence because the repository-pinned SDK previously timed out reading generated `obj` files before compilation.
+- On 28 November 2026, the readiness verifier ran the three focused suites using .NET 10.0.400: Scanner Service (13), Scanner Persistence (7), and Scanner Correction Replay (1). All 21 passed. This verifies local tests only, not hosted or licensed certification.
 
 ## Remaining acceptance conditions
 

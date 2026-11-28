@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,10 +14,10 @@ const files = [
   'src/MAKH.Infrastructure/Market/ScannerOutboxMessageFactory.cs',
   'tests/MAKH.Architecture.Tests/ScannerPersistenceTests.cs',
   'tests/MAKH.Architecture.Tests/ScannerCorrectionReplayTests.cs',
-  'outputs/security-master-readiness/readiness-manifest.json',
-  'outputs/market-data-adapter-readiness/readiness-manifest.json',
-  'outputs/reference-data-adapter-readiness/readiness-manifest.json',
-  'outputs/scanner-calculations-readiness/readiness-manifest.json',
+  'outputs/security-master-readiness/current-readiness-manifest.json',
+  'outputs/market-data-adapter-readiness/current-readiness-manifest.json',
+  'outputs/reference-data-adapter-readiness/current-readiness-manifest.json',
+  'outputs/scanner-calculations-readiness/current-readiness-manifest.json',
 ];
 const contents = new Map();
 for (const file of files) contents.set(file, await readFile(path.join(root, file), 'utf8'));
@@ -28,6 +30,7 @@ const outbox = contents.get(files[4]);
 const persistenceTests = contents.get(files[5]);
 const replay = contents.get(files[6]);
 const predecessors = files.slice(7).map((file) => JSON.parse(contents.get(file)));
+const acceptanceKeys = [null, 'marketDataAdapterAccepted', 'referenceDataAdapterAccepted', 'calculationsAccepted'];
 
 const checks = [
   { id: 'published-versioned-preset', passed: service.includes('VersionKey') && service.includes('cannot be used before publication') && tests.includes('PresetCannotRunBeforePublication'), detail: 'Versioned presets cannot run before their UTC publication time.' },
@@ -39,14 +42,37 @@ const checks = [
   { id: 'immutable-account-persistence', passed: repository.includes('StreamSequence') && repository.includes('SupersedesRunId') && persistenceTests.includes('Postgres'), detail: 'Account-scoped immutable run and correction lineage persistence exists.' },
   { id: 'transactional-candidate-publication', passed: outbox.includes('removals') && outbox.includes('upserts') && repository.includes('OutboxMessages.Add'), detail: 'Sequenced candidate changes are emitted through the transactional outbox.' },
   { id: 'reordered-correction-replay', passed: replay.includes('AccountCount = 100') && replay.includes('RunsPerAccount = 20') && replay.includes('LineageViolations') && replay.includes('DuplicateCount'), detail: 'Reordered 2,000-run replay with duplicates reconstructs final account snapshots.' },
-  { id: 'predecessors-unaccepted', passed: predecessors.every((manifest) => Object.entries(manifest).some(([key, value]) => key.endsWith('Accepted') && value === false)), detail: 'WBS 5.1–5.4 readiness predecessors remain explicitly unaccepted.' },
-  { id: 'no-fresh-or-external-certification', passed: acceptance.includes('not represented as executed evidence') && acceptance.includes('no licensed provider, broker or external service is connected'), detail: 'No fresh test, licensed provider, broker or hosted certification is inferred.' },
+  { id: 'predecessors-unaccepted', passed: predecessors.every((manifest, index) =>
+    manifest.schemaVersion === 3 &&
+    manifest.scope?.startsWith(`WBS 5.${index + 1} `) &&
+    manifest.scannerAuthorityCreated === false &&
+    (acceptanceKeys[index] === null
+      ? manifest.persistenceCertified === false && manifest.licensedDataCertified === false
+      : manifest[acceptanceKeys[index]] === false)), detail: 'Current WBS 5.1–5.4 manifests deny scanner authority and retain their specific acceptance or certification blockers.' },
+  { id: 'no-external-certification', passed: acceptance.includes('no licensed provider, broker or external service is connected'), detail: 'Local tests do not certify licensed providers, broker connectivity or hosted deployments.' },
 ];
 const failed = checks.filter((check) => !check.passed);
 if (failed.length) throw new Error(`Scanner-service readiness failed: ${failed.map((check) => check.id).join(', ')}`);
 
+const focusedSuites = ['ScannerServiceTests', 'ScannerPersistenceTests', 'ScannerCorrectionReplayTests'];
+const focusedTests = [];
+if (process.argv.includes('--run-focused-tests')) {
+  for (const suite of focusedSuites) {
+    const { stdout } = await promisify(execFile)(process.env.MAKH_DOTNET ?? 'dotnet', [
+      'test', 'tests/MAKH.Architecture.Tests/MAKH.Architecture.Tests.csproj',
+      '--filter', `FullyQualifiedName~.${suite}.`, '--verbosity', 'quiet',
+    ], { cwd: root, timeout: 120_000 });
+    const result = stdout.match(/Failed:\s*0,\s*Passed:\s*(\d+),\s*Skipped:\s*0,\s*Total:\s*(\d+)/);
+    if (!result || Number(result[1]) === 0 || result[1] !== result[2]) {
+      throw new Error(`Scanner-service focused test result was missing or incomplete: ${suite}`);
+    }
+    focusedTests.push({ suite, passed: Number(result[1]) });
+  }
+}
+const freshTestsPassed = focusedTests.length === focusedSuites.length;
+
 const blockers = [
-  'The newly authored focused cases require a successful repository-pinned .NET 10 rerun.',
+  ...(!freshTestsPassed ? ['This invocation did not verify the focused .NET 10 suites.'] : []),
   'Idempotent distributed run submission and multi-replica coordination remain incomplete.',
   'Ranking/tie-breaker, liquidity/confidence, universe-size and cadence policy remain unapproved.',
   'Licensed replay plus hosted load/soak, gap/recovery, concurrency and retention certification remain unavailable.',
@@ -58,6 +84,8 @@ const manifest = {
   generatedAt: new Date().toISOString(),
   scope: 'WBS 5.5 Scanner Service readiness',
   localControls: 'PASS',
+  freshTestsPassed,
+  focusedTests,
   readinessDecision: 'Local Service Ready / Distributed and Licensed Certification Pending',
   scannerServiceAccepted: false,
   distributedSubmissionCertified: false,

@@ -44,7 +44,15 @@ const checks = [
   { id: 'local-accessibility', passed: accessibility.includes('axe') && accessibility.includes('forced-colors') && accessibility.includes('reduced-motion') && acceptance.includes('keyboard-only'), detail: 'Local axe, preference, keyboard and text-spacing evidence is retained.' },
   { id: 'local-performance', passed: performance.includes('LCP') && performance.includes('CLS') && acceptance.includes('performance runs pass'), detail: 'Three authenticated production-artifact performance runs meet the local budget.' },
   { id: 'browser-compatibility', passed: browsers.includes('Chromium') && browsers.includes('Firefox') && browsers.includes('WebKit') && browsers.includes('Google Chrome'), detail: 'Eight desktop/narrow compatibility cases span four local engines/browsers.' },
-  { id: 'predecessor-and-hosted-boundary', passed: service.scannerServiceAccepted === false && acceptance.includes('Hosted and Accountable Acceptance Pending') && acceptance.includes('shipping Safari/Edge evidence'), detail: 'WBS 5.5, hosted/manual and accountable acceptance remain explicitly unavailable.' },
+  { id: 'predecessor-and-hosted-boundary', passed:
+    service.scope === 'WBS 5.5 Scanner Service readiness' &&
+    service.localControls === 'PASS' &&
+    ['scannerServiceAccepted', 'distributedSubmissionCertified', 'licensedReplayCertified',
+      'hostedCertificationAccepted', 'orderAuthorityCreated', 'paperTradingAuthorityCreated',
+      'liveTradingAuthorityCreated'].every((key) => service[key] === false) &&
+    acceptance.includes('Hosted and Accountable Acceptance Pending') &&
+    acceptance.includes('shipping Safari/Edge evidence'),
+    detail: 'Local service readiness does not grant service acceptance, external certification or trading authority.' },
 ];
 const failed = checks.filter((check) => !check.passed);
 if (failed.length) throw new Error(`Scanner-UI readiness failed: ${failed.map((check) => check.id).join(', ')}`);
@@ -64,6 +72,7 @@ const manifest = {
   localControls: 'PASS',
   readinessDecision: 'Local UI Ready / Hosted and Accountable Acceptance Pending',
   scannerUiAccepted: false,
+  scannerServiceFreshTestsReported: service.freshTestsPassed === true,
   hostedIntegrationAccepted: false,
   orderControlsPresent: false,
   paperTradingAuthorityCreated: false,

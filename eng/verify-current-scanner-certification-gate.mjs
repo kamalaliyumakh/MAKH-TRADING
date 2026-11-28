@@ -18,6 +18,9 @@ const files = [
   'docs/engineering/SCANNER_REALTIME_ACCEPTANCE.md',
   'docs/engineering/SCANNER_GATE_REVIEW.md',
   'docs/engineering/SCANNER_GATE_APPROVAL.md',
+  'outputs/scanner-service-readiness/readiness-manifest.json',
+  'outputs/scanner-ui-readiness/readiness-manifest.json',
+  'outputs/scanner-realtime-readiness/readiness-manifest.json',
 ];
 const contents = new Map();
 for (const file of files) contents.set(file, await readFile(path.join(root, file), 'utf8'));
@@ -35,9 +38,22 @@ const ui = contents.get(files[9]);
 const realtime = contents.get(files[10]);
 const legacyReview = contents.get(files[11]);
 const legacyApproval = contents.get(files[12]);
+const localScannerReports = files.slice(13).map((file) => JSON.parse(contents.get(file)));
+const [serviceReport, uiReport, realtimeReport] = localScannerReports;
+const binds = (report, file) => report.artifacts?.some((artifact) =>
+  artifact.path === file && artifact.sha256 === createHash('sha256').update(contents.get(file)).digest('hex'));
 const ids = (prefix, count) => Array.from({ length: count }, (_, indexValue) => `${prefix}-${String(indexValue + 1).padStart(2, '0')}`);
 const hasInventory = (text, prefix, count) => ids(prefix, count).every((id) => text.includes(id));
 const checks = [
+  { id: 'current-local-scanner-chain', passed:
+    localScannerReports.every((report) => report.localControls === 'PASS' &&
+      report.paperTradingAuthorityCreated === false && report.liveTradingAuthorityCreated === false) &&
+    serviceReport.scannerServiceAccepted === false && uiReport.scannerUiAccepted === false &&
+    realtimeReport.scannerRealtimeAccepted === false &&
+    serviceReport.hostedCertificationAccepted === false && uiReport.hostedIntegrationAccepted === false &&
+    realtimeReport.hostedCertificationAccepted === false &&
+    binds(uiReport, files[13]) && binds(realtimeReport, files[13]) && binds(realtimeReport, files[14]),
+    detail: 'The current local Service, UI and Real-Time reports form a consistent evidence chain without granting acceptance.' },
   { id: 'fifteen-current-criteria', passed: hasInventory(review, 'SCF', 15) && review.includes('7 LocalPass / 4 Conditional / 3 Fail / 1 Pending'), detail: 'SCF-01–SCF-15 reconcile local, licensed, hosted and approval states.' },
   { id: 'ten-open-blockers', passed: hasInventory(review, 'SCB', 10) && (review.match(/^\| SCB-\d{2} \| (Critical|High) \|/gm) ?? []).length === 10, detail: 'SCB-01–SCB-10 remain explicit Critical/High blockers.' },
   { id: 'twelve-exit-steps', passed: (review.match(/^\d+\. /gm) ?? []).length === 12, detail: 'The gate has a twelve-step accountable exit sequence.' },

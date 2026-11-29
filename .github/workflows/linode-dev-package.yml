@@ -48,3 +48,51 @@ jobs:
           path: artifacts/upload/
           if-no-files-found: error
           retention-days: 14
+  deploy:
+    name: Deploy Trading dev to Linode
+    needs: package
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: dev
+    concurrency:
+      group: makh-trading-linode-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: makh-trading-dev-${{ github.sha }}
+          path: artifact
+      - name: Verify, transfer and start the release
+        env:
+          LINODE_HOST: ${{ vars.LINODE_HOST || secrets.LINODE_HOST }}
+          LINODE_PORT: ${{ vars.LINODE_PORT || secrets.LINODE_PORT }}
+          LINODE_USER: ${{ vars.LINODE_USER || secrets.LINODE_USER }}
+          LINODE_KNOWN_HOSTS: ${{ vars.LINODE_KNOWN_HOSTS || secrets.LINODE_KNOWN_HOSTS }}
+          LINODE_DEPLOY_PATH: ${{ vars.LINODE_DEPLOY_PATH || secrets.LINODE_DEPLOY_PATH }}
+          LINODE_ENV_FILE: ${{ vars.LINODE_ENV_FILE || secrets.LINODE_ENV_FILE }}
+          LINODE_SSH_KEY: ${{ secrets.LINODE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$LINODE_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$LINODE_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "$LINODE_USER" == root ]]
+          [[ "$LINODE_DEPLOY_PATH" == /opt/makh-trading-dev ]]
+          [[ "$LINODE_ENV_FILE" == /etc/makh-trading-dev/runtime.env ]]
+          [[ -n "$LINODE_SSH_KEY" && -n "$LINODE_KNOWN_HOSTS" ]]
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -f -- "$keydir/key" "$keydir/known_hosts"; rmdir -- "$keydir"' EXIT
+          printf '%s\n' "$LINODE_SSH_KEY" > "$keydir/key"
+          printf '%s\n' "$LINODE_KNOWN_HOSTS" > "$keydir/known_hosts"
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o "UserKnownHostsFile=$keydir/known_hosts" -i "$keydir/key")
+          archive="makh-trading-dev-$GITHUB_SHA.tar.gz"
+          (cd artifact && sha256sum -c SHA256SUMS)
+          digest=$(sha256sum "artifact/$archive" | cut -d ' ' -f 1)
+          target="$LINODE_USER@$LINODE_HOST"
+          incoming="$LINODE_DEPLOY_PATH/releases/$archive.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          scp -P "$LINODE_PORT" "${opts[@]}" "artifact/$archive" "$target:$incoming"
+          ssh -p "$LINODE_PORT" "${opts[@]}" "$target" bash -s -- "$GITHUB_SHA" "$digest" "$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" < deploy/linode/activate-dev.sh

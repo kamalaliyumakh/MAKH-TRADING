@@ -31,6 +31,7 @@ jobs:
           dotnet restore MAKH.Trading.slnx --locked-mode
           dotnet test MAKH.Trading.slnx --no-restore --configuration Release
           pnpm build:angular
+          pnpm exec ng build trading-portal --base-href /portal/
       - name: Assemble release candidate
         run: |
           mkdir -p artifacts/bundle artifacts/upload

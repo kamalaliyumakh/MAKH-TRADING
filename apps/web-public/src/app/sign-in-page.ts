@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, isDevMode } from '@angular/core';
 
 @Component({
   selector: 'makh-sign-in-page',
@@ -7,12 +7,13 @@ import { Component } from '@angular/core';
       <p class="eyebrow">Local UAT authentication</p>
       <h1>Continue to the MAKH portal</h1>
       <p>
-        The current local workflow supports browser-session registration and login for acceptance
-        testing. It does not create a production identity or brokerage account.
+        This demo uses browser-session registration and login for acceptance testing.
+        Use fictional details and a password you do not use elsewhere.
+        It does not create a production identity or brokerage account.
       </p>
       <div class="actions">
-        <a class="primary-link" href="http://127.0.0.1:4200/login">Sign in to portal</a>
-        <a href="http://127.0.0.1:4200/register">Create UAT account</a>
+        <a class="primary-link" [href]="portalBase + '/login'">Sign in to portal</a>
+        <a [href]="portalBase + '/register'">Create UAT account</a>
       </div>
       <p class="disclosure">
         <strong>Security boundary:</strong> approved production OIDC/BFF identity, email
@@ -44,4 +45,6 @@ import { Component } from '@angular/core';
     `,
   ],
 })
-export class SignInPage {}
+export class SignInPage {
+  readonly portalBase = isDevMode() ? 'http://127.0.0.1:4200' : '/portal';
+}

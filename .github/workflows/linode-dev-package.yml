@@ -54,7 +54,7 @@ jobs:
     if: github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: dev
+    environment: development
     concurrency:
       group: makh-trading-linode-dev
       cancel-in-progress: false
@@ -77,6 +77,14 @@ jobs:
           LINODE_SSH_KEY: ${{ secrets.LINODE_SSH_KEY }}
         run: |
           set -euo pipefail
+          missing=0
+          for setting in LINODE_HOST LINODE_PORT LINODE_USER LINODE_DEPLOY_PATH LINODE_ENV_FILE LINODE_SSH_KEY LINODE_KNOWN_HOSTS; do
+            if [[ -z "${!setting}" ]]; then
+              printf '::error::Missing %s in the MAKH-TRADING GitHub development environment\n' "$setting"
+              missing=1
+            fi
+          done
+          if (( missing )); then exit 1; fi
           [[ "$LINODE_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
           [[ "$LINODE_PORT" =~ ^[0-9]{1,5}$ ]]
           [[ "$LINODE_USER" == root ]]

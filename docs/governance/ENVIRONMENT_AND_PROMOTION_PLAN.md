@@ -6,7 +6,7 @@ Last updated: 29 November 2026
 
 Target: the existing Linode shared with MAKH Social, without Docker. PostgreSQL is installed on the server; confirm its version and provision a separate Trading database and roles before deploying. The requested hostname is `makhtradindemo.makh.ng`. Verify spelling, DNS, TLS and tester-only access before opening ingress.
 
-Create a GitHub environment named `dev` in MAKH-TRADING and restrict it to the `development` branch. Once the deployment workflow is reviewed and enabled, a push to `development` should build and test that revision, then deploy only if those checks pass. Serialize deployment jobs to avoid overlapping changes on the shared server.
+Create a GitHub environment named `development` in MAKH-TRADING and restrict it to the `development` branch. Once the deployment workflow is reviewed and enabled, a push to `development` should build and test that revision, then deploy only if those checks pass. Serialize deployment jobs to avoid overlapping changes on the shared server.
 
 | GitHub environment setting | Type | Value or purpose |
 |---|---|---|
@@ -24,7 +24,7 @@ Keep app secrets in restricted, server-side environment files. The API and any d
 
 For the proposed systemd rollout, use `EnvironmentFile=/etc/makh-trading-dev/runtime.env` in the Trading units. Create the file on Linode with owner `root:root` and mode `0600`. Do not upload or print it in Actions. Keep the API bind address and port in its own unit, after checking for conflicts on the shared host. The runtime file and GitHub variables do not activate deployment: the workflow, service units, reverse-proxy route and a valid hostname certificate must be verified separately.
 
-The branch-triggered `linode-dev-package.yml` workflow packages only after the build and tests pass. Its deployment job downloads the same run's artifact, checks its checksum, and transfers it directly to Linode using the GitHub `dev` environment. Activation uses Trading-only transient systemd units and checks the API and both frontend entry pages on loopback. The worker remains network-isolated. This first automation does not run migrations, enable login, configure Nginx or TLS, or publish a tester URL. Coordinate schema changes separately before deploying a release that needs them. Restrict deployments to a protected `development` branch: the current SSH credential has root access to the shared server.
+The branch-triggered `linode-dev-package.yml` workflow packages only after the build and tests pass. Its deployment job downloads the same run's artifact, checks its checksum, and transfers it directly to Linode using the GitHub `development` environment. Activation uses Trading-only transient systemd units and checks the API and both frontend entry pages on loopback. The worker remains network-isolated. This first automation does not run migrations, enable login, configure Nginx or TLS, or publish a tester URL. Coordinate schema changes separately before deploying a release that needs them. Restrict deployments to a protected `development` branch: the current SSH credential has root access to the shared server.
 
 ## First shared dev rollout — proposed, not authorized
 

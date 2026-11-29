@@ -1,11 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
-import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { FoundationStatus } from '@makh/ui';
 import { LocalUatAuthService } from './auth/local-uat-auth.service';
 
 @Component({
   selector: 'makh-root',
-  imports: [RouterOutlet, FoundationStatus],
+  imports: [RouterLink, RouterOutlet, FoundationStatus],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })

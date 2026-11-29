@@ -6,7 +6,6 @@ import { TradingPage } from './trading/trading-page';
 import { RiskConsolePage } from './risk-console/risk-console-page';
 import { JournalPage } from './journal/journal-page';
 import { ReportsPage } from './reports/reports-page';
-import { AdministrationPage } from './administration/administration-page';
 import { localUatAuthGuard } from './auth/auth.guard';
 import { LoginPage } from './auth/login-page';
 import { RegisterPage } from './auth/register-page';
@@ -70,12 +69,7 @@ export const routes: Routes = [
     canActivate: [localUatAuthGuard],
     title: 'Reports — MAKH Trading',
   },
-  {
-    path: 'app/admin',
-    component: AdministrationPage,
-    canActivate: [localUatAuthGuard],
-    title: 'Administration — MAKH Trading',
-  },
+  { path: 'app/admin', pathMatch: 'full', redirectTo: 'app' },
   {
     path: 'app/symbols/:symbol',
     component: SymbolWorkspacePage,

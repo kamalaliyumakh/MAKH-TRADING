@@ -1,0 +1,50 @@
+name: Linode dev package
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Restore, test and build
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.27.0 --activate
+          pnpm install --frozen-lockfile
+          dotnet restore MAKH.Trading.slnx --locked-mode
+          dotnet test MAKH.Trading.slnx --no-restore --configuration Release
+          pnpm build:angular
+      - name: Assemble release candidate
+        run: |
+          mkdir -p artifacts/bundle artifacts/upload
+          dotnet publish src/MAKH.Api/MAKH.Api.csproj --no-restore -c Release -o artifacts/bundle/api
+          dotnet publish src/MAKH.Worker/MAKH.Worker.csproj --no-restore -c Release -o artifacts/bundle/worker
+          dotnet publish src/MAKH.Migrations/MAKH.Migrations.csproj --no-restore -c Release -o artifacts/bundle/migrations
+          cp -a dist artifacts/bundle/angular
+          printf '%s\n' "$GITHUB_SHA" > artifacts/bundle/COMMIT
+          tar -C artifacts/bundle -czf "artifacts/upload/makh-trading-dev-${GITHUB_SHA}.tar.gz" .
+          cd artifacts/upload
+          sha256sum "makh-trading-dev-${GITHUB_SHA}.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: makh-trading-dev-${{ github.sha }}
+          path: artifacts/upload/
+          if-no-files-found: error
+          retention-days: 14

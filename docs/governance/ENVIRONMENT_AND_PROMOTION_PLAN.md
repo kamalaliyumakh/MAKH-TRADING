@@ -16,10 +16,15 @@ Create a GitHub environment named `dev` in MAKH-TRADING and restrict it to the `
 | `LINODE_KNOWN_HOSTS` | Variable | Trusted SSH host-key entry verified out of band |
 | `LINODE_SSH_KEY` | Secret | Dedicated Trading deploy private key |
 | `LINODE_DEPLOY_PATH` | Variable | Trading-only release path |
+| `LINODE_ENV_FILE` | Variable | Server-side systemd environment file path: `/etc/makh-trading-dev/runtime.env`. Do not store file contents here. |
 | `LINODE_API_SERVICE_NAME`, `LINODE_WORKER_SERVICE_NAME` | Variables | Trading-only service unit names if using systemd |
 | `LINODE_APP_BASE_URL` | Variable | `https://makhtradindemo.makh.ng` |
 
 Keep app secrets in restricted, server-side environment files. The API and any database-enabled worker use `ConnectionStrings__Platform` with a Trading runtime role. The one-off migration process takes `MAKH_POSTGRES_MIGRATION_CONNECTION` with a separate migration role; do not give that credential to the running workloads. Keep `Platform__Environment=dev`, `Platform__AccountMode=synthetic`, and `Platform__EntryLocked=true` until an approved access model is in place. Leave external dispatch and broker connectivity disabled. If authenticated UAT uses OIDC, configure a dev-only identity provider and Data Protection separately; do not copy MAKH Social's client secret or key ring.
+
+For the proposed systemd rollout, use `EnvironmentFile=/etc/makh-trading-dev/runtime.env` in the Trading units. Create the file on Linode with owner `root:root` and mode `0600`. Do not upload or print it in Actions. Keep the API bind address and port in its own unit, after checking for conflicts on the shared host. The runtime file and GitHub variables do not activate deployment: the workflow, service units, reverse-proxy route and a valid hostname certificate must be verified separately.
+
+The branch-triggered `linode-dev-package.yml` workflow is build-only. It tests .NET, builds both Angular apps, and packages the API, worker, migrations and web outputs with a commit marker and SHA-256 checksum. It uses no Linode credentials. Before adding the deploy job, confirm the Trading systemd units, loopback ports, migration credential path, tester access controls, and the TLS certificate for the demo hostname. The landing page uses Angular SSR and needs a Node runtime; don't treat the whole landing build as static files.
 
 ## First shared dev rollout — proposed, not authorized
 

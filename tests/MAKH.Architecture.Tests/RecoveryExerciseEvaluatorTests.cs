@@ -39,7 +39,8 @@ public sealed class RecoveryExerciseEvaluatorTests
         bool entryLocked = true, bool isolated = true, bool checksum = true, bool migrations = true,
         bool authorization = true, bool telemetry = true, bool reconciliation = true, bool sourcePreserved = true,
         string artifact = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", bool missingRequested = false) => new(Guid.Parse("10000000-0000-0000-0000-000000000001"), type, "synthetic-test",
-            Start, completed ?? Start.AddMinutes(45), missingRequested ? null : requested == default ? Start.AddMinutes(-1) : requested,
-            lastDurable == default ? Start.AddMinutes(-4) : lastDurable, entryLocked, isolated, checksum, migrations,
+            Start, completed ?? Start.AddMinutes(45),
+            missingRequested ? null : requested ?? (type == RecoveryExerciseType.PointInTimeRestore ? Start.AddMinutes(-1) : null),
+            lastDurable ?? (type == RecoveryExerciseType.PointInTimeRestore ? Start.AddMinutes(-4) : null), entryLocked, isolated, checksum, migrations,
             authorization, telemetry, reconciliation, sourcePreserved, artifact, "INC-SYNTHETIC-001");
 }

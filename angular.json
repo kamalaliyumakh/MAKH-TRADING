@@ -33,7 +33,7 @@
             "server": "apps/web-public/src/main.server.ts",
             "outputMode": "server",
             "security": {
-              "allowedHosts": []
+              "allowedHosts": ["127.0.0.1", "localhost", "makhtradindemo.makh.ng"]
             },
             "ssr": {
               "entry": "apps/web-public/src/server.ts"

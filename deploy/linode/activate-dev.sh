@@ -7,10 +7,12 @@ attempt=${3:?missing workflow attempt}
 [[ "$sha" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$attempt" =~ ^[0-9]+\.[0-9]+$ ]]
 base=/opt/makh-trading-dev
 envfile=/etc/makh-trading-dev/runtime.env
+migration_env=/etc/makh-trading-dev/migration.env
 release="$base/releases/$sha"
 archive="$base/releases/makh-trading-dev-$sha.tar.gz.$attempt"
 active="$base/actions-current"
 [[ "$(stat -c '%a:%u' "$envfile")" == 600:0 ]]
+[[ -f "$migration_env" && ! -L "$migration_env" && "$(stat -c '%a:%u' "$migration_env")" == 600:0 ]]
 exec 9>"$base/.actions-deploy.lock"
 flock -n 9
 printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
@@ -23,6 +25,7 @@ if [[ ! -e "$release" ]]; then
 fi
 [[ "$(<"$release/COMMIT")" == "$sha" ]]
 [[ -r "$release/api/MAKH.Api.dll" && -r "$release/worker/MAKH.Worker.dll" &&
+   -r "$release/migrations/MAKH.Migrations.dll" &&
    -r "$release/angular/web-public/server/server.mjs" &&
    -r "$release/angular/trading-portal/browser/index.html" ]]
 
@@ -63,6 +66,21 @@ previous=$(readlink "$active" || true)
 if [[ -n "$previous" ]]; then
   [[ "$previous" =~ ^/opt/makh-trading-dev/releases/[a-f0-9]{40}$ && -d "$previous" ]]
 fi
+# Apply forward migrations only. Keep the existing services up if this fails.
+# The protected file must point at the dedicated Trading database; never print it.
+if [[ "$(grep -c '^MAKH_POSTGRES_MIGRATION_CONNECTION=' "$migration_env")" != 1 ]] ||
+   ! grep -Eq '^MAKH_POSTGRES_MIGRATION_CONNECTION="Host=127\.0\.0\.1;Port=5432;Database=makh_trading_dev;Username=makh_trading_dev_migrator;Password=[^";]+"$' "$migration_env"; then
+  echo 'Migration configuration does not match the expected Trading dev database.' >&2
+  exit 2
+fi
+echo 'Checking for pending Trading dev database migrations.'
+if ! systemd-run --wait --collect --quiet -p Type=oneshot -p DynamicUser=yes \
+  -p TimeoutStartSec=180 -p "EnvironmentFile=$migration_env" \
+  -p "WorkingDirectory=$release/migrations" "$base/dotnet/dotnet" "$release/migrations/MAKH.Migrations.dll"; then
+  echo 'Trading database migration failed; existing services were not stopped.' >&2
+  exit 1
+fi
+echo 'Trading dev database migrations are current.'
 stop_services
 if ! start_services "$release" || ! smoke; then
   stop_services

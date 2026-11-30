@@ -41,15 +41,40 @@ No paper-trading trial, controlled-live pilot or production release is authorize
 
 The public landing page is reachable over HTTPS and serves the MAKH Trading favicon. The hosted portal and API remain on loopback, and the automated deployment explicitly disables identity. The local UAT pass above does not certify hosted registration or login.
 
-1. Configure a dev-only HTTPS OIDC tenant, test accounts, approved callback URLs and persistent Data Protection keys. Keep identity secrets on Linode.
+1. Implement first-party ASP.NET Core Identity in the MAKH API, with PostgreSQL-backed accounts and persistent Data Protection keys. Keep signing keys and email credentials on Linode.
 2. Validate the portal SPA fallback, API routing and forwarded HTTPS handling before exposing any protected route. Keep trading entry locked and broker integrations disabled.
 3. With a disposable test identity, verify registration (where enabled), email verification, login and MFA, protected deep links, anonymous denial, account isolation and logout. Record results separately from the local run.
 
 ### System administration acceptance criteria
 
-**Selected dev identity provider: Auth0.** Use a dedicated dev tenant and a confidential Regular Web Application for the ASP.NET Core backend. Configure the tenant's HTTPS issuer as `Identity__Authority` and store `Identity__ClientSecret` on Linode only. Keep hosted identity disabled until the callback route, HTTPS forwarding, persistent key storage, and real MFA claims have been verified. Auth0 authenticates the user; Trading's PostgreSQL grants determine whether that user is a System Administrator. The public demo must not grant privileges to browser-session accounts.
+Use ABP-style named permissions on the existing ASP.NET Core stack. Provide separate Client Sign In and Administrator Sign In entry points backed by the MAKH API and the same ASP.NET Core Identity store. The entry point determines where the user lands, not what privileges they receive. Administrator sign-in must deny a client account even if the client deliberately uses the administrator link.
+
+| Role | Example permissions | Scope |
+| --- | --- | --- |
+| Client | `Portal.Access`, `Scanner.View`, `Reports.View`, `Profile.ManageOwn` | Own account and assigned resources only |
+| System Administrator | `Administration.Access`, `Users.Manage`, `Roles.Manage`, `Permissions.Manage`, `Audit.View` | Platform administration only; no implicit trading authority |
+
+Store roles, assignments and permission grants in PostgreSQL. Enforce named permissions server-side and return only the current user's effective grants to the portal for menu rendering. Keep client/account scoping in addition to permission checks. Require fresh MFA for administrator access and sensitive changes. Verify that revoked grants stop authorizing requests, including existing sessions, and audit every privileged grant or revocation.
+
+**Superseding decision: first-party authentication, no Auth0 tenant required.** The MAKH API owns registration, password hashing, email verification and recovery, lockout, MFA and session revocation. Use ASP.NET Core Identity with EF Core for those capabilities. Preserve the requested JWT contract by issuing short-lived, signed MAKH access tokens after successful authentication; verify issuer, audience, signature and expiry. Keep raw tokens out of browser storage and check current account and permission grants server-side. The existing provider-based OIDC code is not the activation path. No hosted authentication changes are enabled by this document.
+
+Implementation checkpoint: ASP.NET Core Identity now has a PostgreSQL model and migration for local credentials and roles. Each local credential record links to an existing platform user, and normalized email is unique. All 17 migrations passed on disposable PostgreSQL 16, and 67 API security tests passed. The migration creates no users or roles. Local registration, JWT issuance, administrator bootstrap, runtime database grants and hosted activation remain pending.
 
 - Demo browser-session accounts and normal application users never see the Admin menu and cannot access administration endpoints or deep links.
 - System Administrator is a platform-wide, database-backed grant, separate from account roles such as Risk Administrator. It does not grant order, broker, or live-trading authority.
-- Bootstrap the first administrator with an explicit, audited provisioning command after the dev OIDC tenant is configured. Bind the grant to a verified issuer and subject, not an email match or a password stored in seed data. Do not run this bootstrap on every deployment.
+- Bootstrap the first administrator with an explicit, audited provisioning command tied to a verified local Identity user ID. Seed role and permission definitions separately. Do not ship a default password or run the administrator grant on every deployment.
 - Require authenticated, MFA-verified administrator access on the backend. The menu is shown only when the backend reports the permission. Verify ordinary-user denial, administrator access, and denial after revocation before exposing the administration surface.
+
+The `Administration.Access` policy now checks the current PostgreSQL role grant for a confirmed local user rather than trusting a token permission claim. Fresh MFA is still required. The API security suite passed 68 tests, including a policy test with a simulated grant, MFA and revocation. The first-party sign-in flow, permission seeding and hosted verification remain pending.
+
+### Tester feedback follow-up — 30 November 2026
+
+Hosted cutover status: portal login HTML is live, but the public session API redirects to the landing page and deployment passes `Identity:Enabled=false`. Persistent users, backend role enforcement and the real access-request workflow are not live.
+
+Cutover acceptance:
+
+1. Wire registration, verification, sign-in, MFA, recovery and account settings to first-party Identity endpoints. Accounts must survive browser closure; closing a tab may end a session, never remove the account. Preserve random six-digit codes, but generate and verify them on the server with expiry, attempt limits and single-use enforcement. Never expose a real verification or recovery code in a public API response.
+2. Route portal data through authenticated, account-scoped APIs. Label unavailable modules explicitly; remove demo fixture fallbacks from authenticated hosted views. Verify an ordinary client cannot reach administrator APIs and that users cannot read another account's data.
+3. Persist access requests in PostgreSQL after validation and consent. Use a permission-protected administrator queue with Pending, Approved and Declined states and an audit record. Approval queues a retryable notification; it does not itself grant trading privileges. Deduplicate submissions without disclosing whether a particular email is registered. Test email delivery before enabling public intake.
+
+The demo prevents registration from overwriting an existing account in the same tab and explains that browser-tab accounts are temporary. Account settings links to simulated password recovery; persistent identity and verified email changes remain pending. Risk controls explain limits and why entries can be blocked. The journal explains the intended split between automatic trade records and user-authored review notes; the current demo remains read-only. Performance reports can be filtered by an inclusive UTC trading-date range. Only one sample day is included, so multi-day sorting is not yet available. The portal build and 47 focused Angular tests passed locally.

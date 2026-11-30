@@ -4,6 +4,7 @@
   left: var(--makh-space-4);
   padding: var(--makh-space-2) var(--makh-space-4);
   background: var(--makh-color-neutral-0);
+  z-index: 25;
 }
 
 .skip-link:focus {
@@ -22,6 +23,7 @@
   justify-content: flex-start;
   gap: 1.5rem;
   min-height: 100dvh;
+  overflow-y: auto;
   padding: 1.4rem 1rem;
   border-right: 1px solid #1d2e3e;
   color: #f7fafc;
@@ -35,7 +37,21 @@
 .portal-header nav {
   display: grid;
   width: 100%;
-  gap: 0.35rem;
+  gap: 1rem;
+}
+.nav-group {
+  display: grid;
+  gap: 0.2rem;
+}
+.nav-label {
+  margin: 0 0 0.25rem;
+  padding-inline: 0.85rem;
+  color: #aabed2;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.menu-toggle {
+  display: none;
 }
 .portal-header nav a {
   display: inline-flex;
@@ -49,6 +65,15 @@
 .portal-header nav a:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.08);
+}
+.portal-header nav a.active {
+  color: #fff;
+  background: #20384b;
+  box-shadow: inset 0.2rem 0 #ff9b55;
+}
+.portal-header :is(a, button):focus-visible {
+  outline: 2px solid #ffb880;
+  outline-offset: 2px;
 }
 .brand {
   display: inline-flex;
@@ -123,7 +148,8 @@
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  margin-left: auto;
+  margin-top: auto;
+  flex-wrap: wrap;
 }
 .status-dot {
   width: 0.55rem;
@@ -168,6 +194,8 @@
     min-height: auto;
     flex-direction: row;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
     padding: 0.8rem 1rem;
   }
   .brand-logo {
@@ -175,12 +203,33 @@
     height: 3.1rem;
   }
   .portal-header nav {
+    display: none;
     order: 3;
     width: 100%;
-    overflow-x: auto;
   }
-  .portal-header nav a {
-    white-space: nowrap;
+  .portal-header nav.menu-open {
+    display: grid;
+  }
+  .menu-toggle {
+    display: inline-flex;
+    margin-left: auto;
+    min-height: 44px;
+    align-items: center;
+    padding-inline: 0.85rem;
+    border: 1px solid #526c84;
+    border-radius: 0.45rem;
+    background: #142638;
+    color: #fff;
+    cursor: pointer;
+  }
+  .header-state {
+    order: 2;
+    width: 100%;
+    margin: 0;
+  }
+  .logout {
+    margin-left: auto;
+    min-height: 44px;
   }
   .mode {
     font-size: 0.8rem;

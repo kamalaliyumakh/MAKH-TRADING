@@ -2,7 +2,7 @@
 
 <header class="site-header">
   <div class="header-inner">
-    <a class="brand" routerLink="/">
+    <a class="brand" routerLink="/" aria-label="MAKH Trading home">
       <span class="brand-logo"
         ><span class="brand-emblem"><img src="/makh-trading-logo.png" alt="" /></span
         ><span class="brand-name"><strong>MAKH</strong><small>TRADING</small></span></span
@@ -10,17 +10,15 @@
     </a>
 
     <nav class="desktop-nav" aria-label="Primary navigation">
-      <a routerLink="/platform" routerLinkActive="active">Platform</a>
-      <a routerLink="/security" routerLinkActive="active">Security</a>
-      <a routerLink="/status" routerLinkActive="active">Status</a>
-      <a routerLink="/about" routerLinkActive="active">About</a>
+      <a routerLink="/platform" routerLinkActive="active" ariaCurrentWhenActive="page">Platform</a>
+      <a routerLink="/security" routerLinkActive="active" ariaCurrentWhenActive="page">Security</a>
+      <a routerLink="/status" routerLinkActive="active" ariaCurrentWhenActive="page">Status</a>
+      <a routerLink="/about" routerLinkActive="active" ariaCurrentWhenActive="page">About</a>
     </nav>
 
     <div class="header-actions">
-      <a class="button button-primary request-action" routerLink="/request-access"
-        >Request access</a
-      >
-      <a class="sign-in" routerLink="/sign-in">Sign in</a>
+      <a class="sign-in" routerLink="/request-access">Request access</a>
+      <a class="button button-primary request-action" routerLink="/sign-in">Try the demo</a>
       <button
         id="menu-button"
         class="menu-button"
@@ -30,7 +28,7 @@
         (click)="toggleMenu()"
       >
         <span class="menu-icon" aria-hidden="true"></span>
-        <span>Menu</span>
+        <span>{{ menuOpen() ? 'Close menu' : 'Menu' }}</span>
       </button>
     </div>
   </div>
@@ -49,7 +47,9 @@
       <a routerLink="/about" routerLinkActive="active">About</a>
       <a routerLink="/legal/risk" routerLinkActive="active">Legal and risk</a>
       <a routerLink="/privacy" routerLinkActive="active">Privacy</a>
-      <a routerLink="/sign-in" routerLinkActive="active">Sign in</a>
+      <a routerLink="/request-access" routerLinkActive="active" ariaCurrentWhenActive="page">
+        Request access
+      </a>
     </nav>
   }
 </header>
@@ -74,11 +74,11 @@
       <a routerLink="/status">Status</a>
       <a routerLink="/legal/risk">Legal and risk</a>
       <a routerLink="/privacy">Privacy</a>
-      <a href="mailto:contact@example.invalid">Contact</a>
+      <a routerLink="/request-access">Request access</a>
     </nav>
 
     <div class="footer-meta">
-      <p>Local foundation preview · No broker connection or live trading.</p>
+      <p>Demo environment · No broker connection or live trading.</p>
       <p>© 2026 MAKH Trading. Self-directed, paper-first research workflow.</p>
     </div>
   </div>

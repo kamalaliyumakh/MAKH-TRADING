@@ -9,13 +9,13 @@ import { FoundationStatus } from '@makh/ui';
     <section class="hero">
       <div>
         <p class="eyebrow">Risk-controlled market research</p>
-        <h1>Evidence first. Risk before every order.</h1>
+        <h1>Research momentum stocks with risk controls.</h1>
         <p class="lede">
-          MAKH is being built for self-directed paper trading before any separately approved live
-          pilot. Scanner momentum never authorizes a trade by itself.
+          Explore the scanner, watch how risk controls work, and review a synthetic trading
+          portfolio. The demo uses sample data and does not place orders.
         </p>
         <div class="actions">
-          <a class="primary" routerLink="/request-access">Request access</a>
+          <a class="primary" routerLink="/sign-in">Try the demo</a>
           <a class="secondary" routerLink="/platform">Explore the platform</a>
         </div>
       </div>

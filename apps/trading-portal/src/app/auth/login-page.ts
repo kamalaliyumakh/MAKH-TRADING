@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LocalUatAuthService } from './local-uat-auth.service';
+import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.service';
 
 @Component({
   selector: 'makh-login-page',
@@ -14,11 +15,14 @@ import { LocalUatAuthService } from './local-uat-auth.service';
         >
       </div>
       <h1>Welcome back</h1>
-      <p class="lede">Sign in to the local paper-only portal.</p>
-      <p class="boundary">
-        <strong>Local UAT only:</strong> production OIDC/BFF identity remains disabled pending
-        provider approval.
+      <p class="lede">
+        {{ hosted ? 'Sign in to your Trading account.' : 'Sign in to the demo portal.' }}
       </p>
+      @if (!hosted) {
+        <p class="boundary">
+          <strong>Demo only:</strong> this account is stored in this browser tab.
+        </p>
+      }
       @if (verified()) {
         <p role="status">Email verified. Sign in to continue.</p>
       }
@@ -41,35 +45,51 @@ import { LocalUatAuthService } from './local-uat-auth.service';
             autocomplete="current-password"
             required
         /></label>
-        <button type="submit">Sign in</button>
+        <button type="submit" [disabled]="busy()">Sign in</button>
       </form>
-      <p class="secondary"><a routerLink="/forgot-password">Forgot password?</a></p>
-      <p class="secondary">Need an account? <a routerLink="/register">Register for UAT</a></p>
+      @if (!hosted) {
+        <p class="secondary"><a routerLink="/forgot-password">Forgot password?</a></p>
+        <p class="secondary">Need an account? <a routerLink="/register">Register for UAT</a></p>
+      }
     </article>
   `,
   styleUrl: './auth-page.scss',
 })
 export class LoginPage {
+  protected readonly hosted = inject(HOSTED_TRADING_AUTH);
+  private readonly trading = this.hosted ? inject(TradingSessionService) : null;
   private readonly auth = inject(LocalUatAuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected email = '';
   protected password = '';
   protected readonly error = signal('');
+  protected readonly busy = signal(false);
   protected readonly verified = signal(
     this.route.snapshot.queryParamMap.get('verified') === 'true',
   );
   protected readonly reset = signal(this.route.snapshot.queryParamMap.get('reset') === 'true');
 
   protected async submit(): Promise<void> {
-    if (!(await this.auth.login(this.email, this.password))) {
-      this.error.set('Sign-in failed. Check the UAT account details and try again.');
-      return;
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      if (this.trading) await this.trading.begin(this.email, this.password);
+      else if (!(await this.auth.login(this.email, this.password)))
+        throw new Error('Sign-in failed');
+      const candidate = this.route.snapshot.queryParamMap.get('returnUrl');
+      const returnUrl = candidate?.startsWith('/app') ? candidate : '/app';
+      await this.router.navigate(['/two-factor'], {
+        queryParams: this.hosted
+          ? { returnUrl }
+          : { email: this.email.trim().toLowerCase(), returnUrl },
+      });
+    } catch {
+      this.error.set('Sign-in could not be started. Check your details and try again.');
+    } finally {
+      this.password = '';
+      this.busy.set(false);
     }
-    const candidate = this.route.snapshot.queryParamMap.get('returnUrl');
-    const returnUrl = candidate?.startsWith('/app') ? candidate : '/app';
-    await this.router.navigate(['/two-factor'], {
-      queryParams: { email: this.email.trim().toLowerCase(), returnUrl },
-    });
   }
 }

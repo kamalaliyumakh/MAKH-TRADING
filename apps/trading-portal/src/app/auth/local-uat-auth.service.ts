@@ -44,7 +44,17 @@ export class LocalUatAuthService {
     return false;
   }
 
+  profile(): { name: string; email: string } | null {
+    const account = this.isAuthenticated() ? this.readAccount() : null;
+    return account ? { name: account.name, email: account.email } : null;
+  }
+
   async register(name: string, email: string, password: string): Promise<void> {
+    if (sessionStorage.getItem(accountKey) !== null) {
+      throw new Error(
+        'A demo account already exists in this tab. Sign in or reset its password first.',
+      );
+    }
     const account: LocalUatAccount = {
       name: name.trim(),
       email: email.trim().toLowerCase(),

@@ -1,7 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { FoundationStatus } from '@makh/ui';
 import { LocalUatAuthService } from './auth/local-uat-auth.service';
+import { HOSTED_TRADING_AUTH, TradingSessionService } from './auth/trading-session.service';
+import { firstValueFrom, timeout } from 'rxjs';
 
 @Component({
   selector: 'makh-root',
@@ -11,9 +14,16 @@ import { LocalUatAuthService } from './auth/local-uat-auth.service';
 })
 export class App {
   private readonly router = inject(Router);
+  private readonly http = inject(HttpClient, { optional: true });
   private readonly auth = inject(LocalUatAuthService);
+  private readonly trading = inject(HOSTED_TRADING_AUTH) ? inject(TradingSessionService) : null;
   protected readonly authRoute = signal(true);
   protected readonly menuOpen = signal(false);
+  protected readonly canReviewAccess = signal(false);
+  protected readonly signOutError = signal('');
+  protected readonly signingOut = signal(false);
+  private permissionCheck = 0;
+  private serverSessionSeen = false;
   protected readonly sections = [
     {
       label: 'Workspace',
@@ -48,8 +58,36 @@ export class App {
     });
   }
 
-  protected logout(): void {
-    void this.auth.logout(this.router);
+  protected async logout(): Promise<void> {
+    if (this.signingOut()) return;
+    this.signingOut.set(true);
+    this.signOutError.set('');
+    try {
+      if (this.serverSessionSeen && this.http) {
+        const csrf = await firstValueFrom(
+          this.http.get<{ token: string }>('/auth/csrf').pipe(timeout(5000)),
+        );
+        const response = await firstValueFrom(
+          this.http
+            .post('/auth/logout', null, {
+              headers: { 'X-CSRF-TOKEN': csrf.token },
+              observe: 'response',
+              responseType: 'text',
+            })
+            .pipe(timeout(5000)),
+        );
+        if (response.status !== 204) throw new Error('Server sign-out was not confirmed');
+      }
+      this.permissionCheck++;
+      this.serverSessionSeen = false;
+      this.canReviewAccess.set(false);
+      this.trading?.clear();
+      await this.auth.logout(this.router);
+    } catch {
+      this.signOutError.set('Sign-out could not be confirmed. Try again.');
+    } finally {
+      this.signingOut.set(false);
+    }
   }
 
   protected skipToContent(event: Event): void {
@@ -66,5 +104,32 @@ export class App {
         url.startsWith('/reset-password') ||
         url.startsWith('/two-factor'),
     );
+    void this.refreshAdminMenu();
+  }
+
+  private async refreshAdminMenu(): Promise<void> {
+    const check = ++this.permissionCheck;
+    if (this.authRoute() || !this.http) {
+      this.canReviewAccess.set(false);
+      return;
+    }
+    let allowed = false;
+    try {
+      const response = await firstValueFrom(
+        this.http
+          .get('/api/v1/administration/access-requests/permission', {
+            observe: 'response',
+            responseType: 'text',
+          })
+          .pipe(timeout(5000)),
+      );
+      allowed = response.status === 204;
+    } catch {
+      // Unavailable, unauthorized and forbidden all hide the administration menu.
+    }
+    if (check === this.permissionCheck) {
+      this.serverSessionSeen ||= allowed;
+      this.canReviewAccess.set(allowed);
+    }
   }
 }

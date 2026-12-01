@@ -16,8 +16,9 @@ import { LocalUatAuthService } from './local-uat-auth.service';
       <h1>Create your UAT account</h1>
       <p class="lede">Register to test the paper-only portal journey.</p>
       <p class="boundary">
-        <strong>Local UAT only:</strong> this account exists only in this browser tab and is not a
-        production identity or brokerage account.
+        <strong>Temporary demo account:</strong> your account is stored in this tab, not on our
+        server. Closing the tab or clearing browser data can remove it. Use fictional details and a
+        password you do not use elsewhere.
       </p>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
@@ -73,7 +74,12 @@ export class RegisterPage {
       this.error.set('Passwords do not match.');
       return;
     }
-    await this.auth.register(this.name, this.email, this.password);
+    try {
+      await this.auth.register(this.name, this.email, this.password);
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Could not create the demo account.');
+      return;
+    }
     await this.router.navigate(['/verify-email'], { queryParams: { email: this.email.trim() } });
   }
 }

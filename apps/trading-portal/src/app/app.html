@@ -41,11 +41,37 @@
           }
         </div>
       }
+      @if (canReviewAccess()) {
+        <div class="nav-group">
+          <p class="nav-label">Administration</p>
+          <a
+            routerLink="/app/admin/access-requests"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            (click)="menuOpen.set(false)"
+            >Access requests</a
+          >
+        </div>
+      }
     </nav>
     <div class="header-state">
       <span class="status-dot" aria-hidden="true"></span
       ><strong class="mode">Paper mode · Foundation only</strong>
-      <button type="button" class="logout" (click)="logout()">Sign out</button>
+      <div class="account-actions" role="group" aria-label="Account actions">
+        <a
+          routerLink="/app/settings"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          (click)="menuOpen.set(false)"
+          >Profile</a
+        >
+        <button type="button" class="logout" [disabled]="signingOut()" (click)="logout()">
+          {{ signingOut() ? 'Signing out…' : 'Sign out' }}
+        </button>
+      </div>
+      @if (signOutError()) {
+        <p role="alert">{{ signOutError() }}</p>
+      }
     </div>
   </header>
   <main id="portal-content" class="shell" tabindex="-1">

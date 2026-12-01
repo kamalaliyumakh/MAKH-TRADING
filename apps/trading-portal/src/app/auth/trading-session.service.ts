@@ -1,0 +1,75 @@
+import { DOCUMENT } from '@angular/common';
+import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
+import { Injectable, InjectionToken, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export const HOSTED_TRADING_AUTH = new InjectionToken<boolean>('Hosted Trading authentication', {
+  providedIn: 'root',
+  factory: () =>
+    inject(DOCUMENT).querySelector('meta[name="makh-auth-mode"]')?.getAttribute('content') ===
+    'trading',
+});
+
+const readApi =
+  /^\/api\/v1\/(?:session|dashboard|journal|scanner\/(?:snapshot|runs\/[a-f0-9-]{36})|symbols\/[^/?]+\/workspace)$/i;
+
+@Injectable({ providedIn: 'root' })
+export class TradingSessionService {
+  private readonly http = inject(HttpClient);
+  private challengeId: string | null = null;
+  private accessToken: string | null = null;
+  private expiresAt = 0;
+
+  get token(): string | null {
+    return Date.now() < this.expiresAt ? this.accessToken : null;
+  }
+
+  async begin(email: string, password: string): Promise<void> {
+    this.clear();
+    const result = await firstValueFrom(
+      this.http.post<{ challengeId: string }>('/auth/local/sign-in', { email, password }),
+    );
+    if (!result?.challengeId || !/^[a-f0-9-]{36}$/i.test(result.challengeId))
+      throw new Error('Sign-in unavailable');
+    this.challengeId = result.challengeId;
+  }
+
+  async verify(code: string): Promise<void> {
+    if (!this.challengeId || !/^[0-9]{6}$/.test(code))
+      throw new Error('Invalid or expired challenge');
+    const result = await firstValueFrom(
+      this.http.post<{ accessToken: string; expiresIn: number }>('/auth/local/sign-in/verify', {
+        challengeId: this.challengeId,
+        code,
+      }),
+    );
+    this.challengeId = null;
+    if (typeof result?.accessToken !== 'string' || !result.accessToken || result.expiresIn !== 600)
+      throw new Error('Sign-in unavailable');
+    const session = await firstValueFrom(
+      this.http.get<{ accountId: string | null; accountMode: string | null }>(
+        '/auth/local/session',
+        { headers: { Authorization: 'Bearer ' + result.accessToken } },
+      ),
+    );
+    if (!session?.accountId || session.accountMode !== 'paper')
+      throw new Error('No active paper account');
+    this.accessToken = result.accessToken;
+    this.expiresAt = Date.now() + result.expiresIn * 1000;
+  }
+
+  clear(): void {
+    this.challengeId = null;
+    this.accessToken = null;
+    this.expiresAt = 0;
+  }
+}
+
+export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
+  if (request.method !== 'GET' || !readApi.test(request.url) || !inject(HOSTED_TRADING_AUTH))
+    return next(request);
+  const token = inject(TradingSessionService).token;
+  return next(
+    token ? request.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : request,
+  );
+};

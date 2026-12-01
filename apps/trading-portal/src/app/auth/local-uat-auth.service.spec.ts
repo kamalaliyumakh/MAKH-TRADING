@@ -16,6 +16,13 @@ describe('LocalUatAuthService', () => {
     expect(service.isAuthenticated()).toBe(false);
   });
 
+  it('does not overwrite a registered demo account in the same tab', async () => {
+    await service.register('UAT User', 'uat@example.com', 'UatPass!2026');
+    await expect(service.register('Other', 'UAT@example.com', 'OtherPass!2026')).rejects.toThrow(
+      'A demo account already exists',
+    );
+  });
+
   it('requires email verification before matching UAT credentials can authenticate', async () => {
     await service.register('UAT User', 'uat@example.com', 'UatPass!2026');
 

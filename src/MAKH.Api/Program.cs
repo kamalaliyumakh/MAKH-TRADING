@@ -21,6 +21,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<IClock, MAKH.Infrastructure.Common.SystemClock>();
 builder.Services.AddHealthChecks();
 builder.Services.AddMakhIdentity(builder.Configuration);
+builder.Services.AddLocalRegistrationRateLimit();
 builder.Services.AddMakhObservability(builder.Configuration, "MAKH.Api", instrumentAspNetCore: true);
 builder.Services.AddSingleton<RiskControlPreviewService>();
 builder.Services.AddSingleton<PaperTradingOverviewService>();
@@ -48,7 +49,11 @@ var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseAuthentication();
+LocalJwtReadAccess.Use(app);
 app.UseAuthorization();
+app.UseRateLimiter();
+app.MapLocalRegistration();
+app.MapAccessRequests();
 
 app.MapGet("/", () => Results.Ok(new { service = "MAKH.Api", status = "ready" }))
     .AllowAnonymous();
@@ -67,6 +72,7 @@ app.MapGet("/api/v1/session", (HttpContext context) =>
             sessionId = context.User.FindFirst(PlatformClaims.SessionId)?.Value,
         });
     })
+    .WithMetadata(new LocalJwtReadAccess())
     .RequireAuthorization(AuthorizationPolicies.PortalAccess);
 
 app.MapGet("/api/v1/session/inventory", async (
@@ -133,6 +139,7 @@ app.MapGet("/auth/login", (
     .AllowAnonymous();
 
 var scanner = app.MapGroup("/api/v1/scanner")
+    .WithMetadata(new LocalJwtReadAccess())
     .RequireAuthorization(AuthorizationPolicies.PortalAccess);
 
 scanner.MapGet("/snapshot", (HttpContext context, IScannerRunRepository runs) =>
@@ -160,6 +167,7 @@ scanner.MapGet("/runs/{runId:guid}", (Guid runId, HttpContext context, IScannerR
 });
 
 var symbols = app.MapGroup("/api/v1/symbols")
+    .WithMetadata(new LocalJwtReadAccess())
     .RequireAuthorization(AuthorizationPolicies.PortalAccess);
 
 symbols.MapGet("/{symbol}/workspace", (string symbol, HttpContext context, IClock clock,
@@ -186,6 +194,7 @@ app.MapGet("/api/v1/dashboard", (HttpContext context, IClock clock,
             ? Results.Forbid()
             : Results.Ok(service.Snapshot(accountId, clock.UtcNow));
     })
+    .WithMetadata(new LocalJwtReadAccess())
     .RequireAuthorization(AuthorizationPolicies.PortalAccess);
 
 app.MapGet("/api/v1/journal", (HttpContext context, IClock clock,
@@ -199,6 +208,7 @@ app.MapGet("/api/v1/journal", (HttpContext context, IClock clock,
             ? Results.Forbid()
             : Results.Ok(service.Snapshot(accountId, userId, clock.UtcNow));
     })
+    .WithMetadata(new LocalJwtReadAccess())
     .RequireAuthorization(AuthorizationPolicies.PortalAccess);
 
 app.MapPost("/auth/logout", async (

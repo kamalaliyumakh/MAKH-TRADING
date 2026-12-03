@@ -1,0 +1,125 @@
+using System.Threading.RateLimiting;
+using MAKH.Infrastructure.Persistence;
+using MAKH.Infrastructure.Persistence.IdentityAccount;
+using MAKH.Application.Security;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+namespace MAKH.Api.Identity;
+
+internal static class LocalRegistrationEndpoints
+{
+    internal const string Policy = "local-registration";
+
+    public static void AddLocalRegistrationRateLimit(this IServiceCollection services) =>
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 12,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
+        });
+
+    public static void MapLocalRegistration(this WebApplication app)
+    {
+        MapSignIn(app);
+        if (!app.Configuration.GetValue<bool>("LocalIdentity:RegistrationEnabled")) return;
+
+        var group = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(Policy);
+        group.MapPost("/register", async (RegisterRequest input, LocalAccountRegistration registration,
+            UserManager<LocalIdentityUser> users, LocalEmailVerification verification,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var result = await registration.RegisterAsync(input.Name, input.Email, input.Password, cancellationToken);
+            if (!result.Succeeded && !result.Errors.Any(error => error.Code == "DuplicateEmail"))
+            {
+                return Results.BadRequest(new { message = "Enter a valid name and email and a password that meets the password requirements." });
+            }
+
+            var challengeId = Guid.NewGuid();
+            if (result.Succeeded && await users.FindByEmailAsync(input.Email.Trim()) is { } user)
+            {
+                try
+                {
+                    challengeId = await verification.SendAsync(user.Id, cancellationToken) ?? challengeId;
+                }
+                catch (HttpRequestException)
+                {
+                    // Do not expose delivery diagnostics or registration state in the response.
+                }
+            }
+
+            return Results.Accepted(value: new
+            {
+                challengeId,
+                message = "If verification is available for this request, a code will be sent.",
+            });
+        });
+        group.MapPost("/verify-email", async (VerifyRequest input, PlatformDbContext database,
+            LocalEmailVerification verification, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var userId = await database.LocalOtpChallenges.AsNoTracking()
+                .Where(challenge => challenge.Id == input.ChallengeId && challenge.Purpose == LocalOtpPurpose.VerifyEmail)
+                .Select(challenge => (Guid?)challenge.UserId).SingleOrDefaultAsync(cancellationToken);
+            return userId.HasValue && await verification.ConfirmAsync(userId.Value, input.ChallengeId, input.Code, cancellationToken)
+                ? Results.NoContent()
+                : Results.BadRequest(new { message = "The verification code is invalid or expired." });
+        });
+    }
+
+    private static void MapSignIn(WebApplication app)
+    {
+        if (!app.Configuration.GetValue<bool>("LocalIdentity:SignInEnabled")) return;
+
+        app.MapGet("/auth/local/session", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new
+            {
+                userId = context.User.FindFirst(PlatformClaims.Subject)?.Value,
+                accountId = context.User.FindFirst(PlatformClaims.AccountId)?.Value,
+                accountMode = context.User.FindFirst(PlatformClaims.AccountMode)?.Value,
+            });
+        }).RequireAuthorization(policy => policy
+            .AddAuthenticationSchemes(LocalJwtAuthenticationHandler.SchemeName)
+            .RequireAuthenticatedUser());
+
+        var group = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(Policy);
+        group.MapPost("/sign-in", async (SignInRequest input, LocalPasswordSignIn signIn,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var challengeId = Guid.NewGuid();
+            try
+            {
+                challengeId = await signIn.BeginAsync(input.Email, input.Password, cancellationToken) ?? challengeId;
+            }
+            catch (HttpRequestException)
+            {
+                // Preserve the same response when delivery fails.
+            }
+            return Results.Accepted(value: new { challengeId, message = "If sign-in verification is available, a code will be sent." });
+        });
+        group.MapPost("/sign-in/verify", async (VerifyRequest input, LocalPasswordSignIn signIn,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var token = await signIn.CompleteAsync(input.ChallengeId, input.Code, cancellationToken);
+            return token is null
+                ? Results.BadRequest(new { message = "The sign-in code is invalid or expired." })
+                : Results.Ok(new { accessToken = token, tokenType = "Bearer", expiresIn = 600 });
+        });
+    }
+
+    internal sealed record SignInRequest(string Email, string Password);
+    internal sealed record RegisterRequest(string Name, string Email, string Password);
+    internal sealed record VerifyRequest(Guid ChallengeId, string Code);
+}

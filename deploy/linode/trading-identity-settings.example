@@ -1,0 +1,11 @@
+# Reference only. Use the root-owned /etc/makh-trading-dev/runtime.env on Linode.
+# Do not commit real values. Leave feature flags false until hosted verification.
+LocalIdentity__RegistrationEnabled=false
+LocalIdentity__SignInEnabled=false
+AccessRequests__Enabled=false
+AccessRequests__ApprovalDeliveryEnabled=false
+
+Mail__BaseUrl=https://send.api.mailtrap.io
+Mail__ApiToken=
+Mail__FromEmail=
+Mail__FromName="MAKH Trading"

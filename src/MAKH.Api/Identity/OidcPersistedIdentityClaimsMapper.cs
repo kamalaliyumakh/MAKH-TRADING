@@ -38,6 +38,7 @@ public sealed class OidcPersistedIdentityClaimsMapper(
 
         RemoveClaims(identity, PlatformClaims.Subject);
         RemoveClaims(identity, PlatformClaims.Role);
+        RemoveClaims(identity, PlatformClaims.Permission);
         RemoveClaims(identity, PlatformClaims.AccountId);
         RemoveClaims(identity, PlatformClaims.AccountMode);
         RemoveClaims(identity, PlatformClaims.SessionId);

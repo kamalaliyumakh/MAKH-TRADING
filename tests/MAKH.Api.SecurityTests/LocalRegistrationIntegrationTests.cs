@@ -1,0 +1,243 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using MAKH.Api.Identity;
+using MAKH.Application.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace MAKH.Api.SecurityTests;
+
+public sealed class LocalRegistrationIntegrationTests
+{
+    private static readonly Guid ReviewerId = Guid.Parse("00000000-0000-0000-0000-000000000051");
+    [Fact]
+    public async Task RegistrationVerifiesOnceAgainstDisposablePostgres()
+    {
+        var connection = Environment.GetEnvironmentVariable("MAKH_REGISTRATION_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connection)) return;
+        var signingKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+        using var delivery = new MailCapture();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Platform"] = connection,
+                    ["LocalIdentity:RegistrationEnabled"] = "true",
+                    ["LocalIdentity:SignInEnabled"] = "true",
+                    ["AccessRequests:Enabled"] = "true",
+                    ["LocalIdentity:JwtSigningKey"] = Convert.ToBase64String(signingKey),
+                    ["LocalIdentity:JwtIssuer"] = "https://trading.example.test",
+                    ["LocalIdentity:JwtAudience"] = "trading-test",
+                    ["Identity:OtpHmacKey"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+                    ["Mail:BaseUrl"] = "https://send.api.mailtrap.io",
+                    ["Mail:ApiToken"] = "fixture-mail-token",
+                    ["Mail:FromEmail"] = "sender@example.test",
+                    ["Mail:FromName"] = "Trading test",
+                }));
+            builder.ConfigureTestServices(services => services.AddHttpClient<IdentityMessageDelivery>()
+                .ConfigurePrimaryHttpMessageHandler(() => delivery));
+        });
+        using var client = factory.CreateClient();
+        var registration = new { name = "Synthetic tester", email = $"{Guid.NewGuid():N}@example.test", password = "Trading!Test123" };
+        using var registered = await client.PostAsJsonAsync("/auth/local/register", registration);
+        var result = await registered.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.Accepted, registered.StatusCode);
+        Assert.Matches("^[0-9]{6}$", delivery.Code);
+        var challengeId = result.GetProperty("challengeId").GetGuid();
+
+        using var duplicate = await client.PostAsJsonAsync("/auth/local/register", registration);
+        Assert.Equal(HttpStatusCode.Accepted, duplicate.StatusCode);
+        Assert.Equal(1, delivery.Count);
+
+        var wrongCode = delivery.Code == "000000" ? "111111" : "000000";
+        using var wrong = await client.PostAsJsonAsync("/auth/local/verify-email", new { challengeId, code = wrongCode });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        using var verified = await client.PostAsJsonAsync("/auth/local/verify-email", new { challengeId, code = delivery.Code });
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+        using var replay = await client.PostAsJsonAsync("/auth/local/verify-email", new { challengeId, code = delivery.Code });
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+
+        using var badPassword = await client.PostAsJsonAsync("/auth/local/sign-in", new
+        {
+            email = registration.email, password = "incorrect",
+        });
+        Assert.Equal(HttpStatusCode.Accepted, badPassword.StatusCode);
+        Assert.Equal(1, delivery.Count);
+        using var signIn = await client.PostAsJsonAsync("/auth/local/sign-in", registration);
+        Assert.Equal(HttpStatusCode.Accepted, signIn.StatusCode);
+        Assert.Equal(2, delivery.Count);
+        var signInResult = await signIn.Content.ReadFromJsonAsync<JsonElement>();
+        var signInChallenge = signInResult.GetProperty("challengeId").GetGuid();
+        using var signedIn = await client.PostAsJsonAsync("/auth/local/sign-in/verify", new
+        {
+            challengeId = signInChallenge, code = delivery.Code,
+        });
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var signedInResult = await signedIn.Content.ReadFromJsonAsync<JsonElement>();
+        var jwt = signedInResult.GetProperty("accessToken").GetString();
+        var handler = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler();
+        var validation = await handler.ValidateTokenAsync(jwt, new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+        {
+            ValidIssuer = "https://trading.example.test",
+            ValidAudience = "trading-test",
+            ValidTypes = ["at+jwt"],
+            IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(signingKey),
+        });
+        Assert.True(validation.IsValid);
+        Assert.DoesNotContain(validation.ClaimsIdentity.Claims, claim => claim.Type is "makh_role" or "makh_permission");
+        using var sessionRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/local/session");
+        sessionRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+        using var session = await client.SendAsync(sessionRequest);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var unscoped = await session.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, unscoped.GetProperty("accountId").ValueKind);
+        var userId = unscoped.GetProperty("userId").GetGuid();
+        await using (var accountScope = factory.Services.CreateAsyncScope())
+        {
+            var accounts = accountScope.ServiceProvider.GetRequiredService<MAKH.Infrastructure.Persistence.PlatformDbContext>();
+            var accountId = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            var account = new MAKH.Infrastructure.Persistence.IdentityAccount.TradingAccount(accountId,
+                "synthetic", accountId.ToString("N"), MAKH.Infrastructure.Persistence.IdentityAccount.TradingAccountMode.Paper, now);
+            account.ChangeStatus(MAKH.Infrastructure.Persistence.IdentityAccount.TradingAccountStatus.Active);
+            accounts.TradingAccounts.Add(account);
+            accounts.AccountEntitlements.Add(new MAKH.Infrastructure.Persistence.IdentityAccount.AccountEntitlement(
+                Guid.NewGuid(), userId, accountId, MAKH.Infrastructure.Persistence.IdentityAccount.AccountAccess.View, now));
+            await accounts.SaveChangesAsync();
+            using var scopedRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/local/session");
+            scopedRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var scopedResponse = await client.SendAsync(scopedRequest);
+            var scopedSession = await scopedResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(accountId, scopedSession.GetProperty("accountId").GetGuid());
+            using var dashboardRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/dashboard");
+            dashboardRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var dashboard = await client.SendAsync(dashboardRequest);
+            Assert.Equal(HttpStatusCode.OK, dashboard.StatusCode);
+            using var adminRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/administration/access-requests/permission");
+            adminRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var admin = await client.SendAsync(adminRequest);
+            Assert.Equal(HttpStatusCode.Unauthorized, admin.StatusCode);
+            account.ChangeStatus(MAKH.Infrastructure.Persistence.IdentityAccount.TradingAccountStatus.Suspended);
+            await accounts.SaveChangesAsync();
+            using var suspendedRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/local/session");
+            suspendedRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var suspendedResponse = await client.SendAsync(suspendedRequest);
+            var suspendedSession = await suspendedResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(JsonValueKind.Null, suspendedSession.GetProperty("accountId").ValueKind);
+            using var blockedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/dashboard");
+            blockedRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var blocked = await client.SendAsync(blockedRequest);
+            Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        }
+        using var invalidRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/local/session");
+        invalidRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "invalid-token");
+        using var invalidSession = await client.SendAsync(invalidRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, invalidSession.StatusCode);
+        using var signInReplay = await client.PostAsJsonAsync("/auth/local/sign-in/verify", new
+        {
+            challengeId = signInChallenge, code = delivery.Code,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, signInReplay.StatusCode);
+
+        var intake = new
+        {
+            name = "Synthetic tester", email = registration.email, country = "NG",
+            intendedUse = "research", consent = true,
+        };
+        using var accessAccepted = await client.PostAsJsonAsync("/api/v1/access-requests", intake);
+        Assert.Equal(HttpStatusCode.Accepted, accessAccepted.StatusCode);
+        using var accessDuplicate = await client.PostAsJsonAsync("/api/v1/access-requests", intake);
+        Assert.Equal(HttpStatusCode.Accepted, accessDuplicate.StatusCode);
+        using var denied = await client.GetAsync("/api/v1/administration/access-requests/");
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<MAKH.Infrastructure.Persistence.PlatformDbContext>();
+        var normalizedEmail = registration.email.ToUpperInvariant();
+        var queued = Assert.Single(database.AccessRequests.Where(row => row.NormalizedEmail == normalizedEmail));
+        await using var reviewerFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["AccessRequests:ApprovalDeliveryEnabled"] = "true" }));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<ILocalPermissionReader, ReviewerPermission>();
+                services.AddAuthentication(options => options.DefaultAuthenticateScheme = "test-reviewer")
+                    .AddScheme<AuthenticationSchemeOptions, ReviewerAuthentication>("test-reviewer", _ => { });
+            });
+        });
+        using var reviewer = reviewerFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+        });
+        using var permission = await reviewer.GetAsync("/api/v1/administration/access-requests/permission");
+        Assert.Equal(HttpStatusCode.NoContent, permission.StatusCode);
+        var route = $"/api/v1/administration/access-requests/{queued.Id}/decision";
+        using var missingCsrf = await reviewer.PostAsJsonAsync(route, new { status = "Approved" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+        var csrf = await reviewer.GetFromJsonAsync<JsonElement>("/auth/csrf");
+        reviewer.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        using var approved = await reviewer.PostAsJsonAsync(route, new { status = "Approved" });
+        Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+        using var secondDecision = await reviewer.PostAsJsonAsync(route, new { status = "Declined" });
+        Assert.Equal(HttpStatusCode.Conflict, secondDecision.StatusCode);
+        await database.Entry(queued).ReloadAsync();
+        Assert.Equal(ReviewerId, queued.ReviewedBy);
+        Assert.NotNull(queued.ReviewedAt);
+        Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.Approved, queued.Status);
+        for (var attempt = 0; attempt < 25 && queued.ApprovalNoticeSentAt is null; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            await database.Entry(queued).ReloadAsync();
+        }
+        Assert.NotNull(queued.ApprovalNoticeSentAt);
+        Assert.False(queued.ApprovalNoticePending);
+        Assert.Equal(1, queued.ApprovalNoticeAttempts);
+    }
+
+    private sealed class ReviewerPermission : ILocalPermissionReader
+    {
+        public Task<bool> HasPermissionAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(userId == ReviewerId && permission == AuthorizationPolicies.AdministrationAccess);
+    }
+
+    private sealed class ReviewerAuthentication(
+        IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(PlatformClaims.Subject, ReviewerId.ToString("D")),
+                    new Claim(PlatformClaims.AuthenticationMethod, "mfa"),
+                    new Claim(PlatformClaims.AuthenticationTime, DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                        .ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ], Scheme.Name));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+        }
+    }
+
+    private sealed class MailCapture : HttpMessageHandler
+    {
+        public string Code { get; private set; } = string.Empty;
+        public int Count { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("https://send.api.mailtrap.io/api/send", request.RequestUri?.AbsoluteUri);
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var text = body.GetProperty("text").GetString()!;
+            Code = System.Text.RegularExpressions.Regex.Match(text, @"\b[0-9]{6}\b").Value;
+            Count++;
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        }
+    }
+}

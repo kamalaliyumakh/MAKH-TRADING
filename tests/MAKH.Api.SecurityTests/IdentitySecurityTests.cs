@@ -24,6 +24,19 @@ namespace MAKH.Api.SecurityTests;
 
 public sealed class IdentitySecurityTests
 {
+    [Theory]
+    [InlineData("/auth/local/register")]
+    [InlineData("/auth/local/verify-email")]
+    [InlineData("/auth/local/sign-in")]
+    [InlineData("/auth/local/sign-in/verify")]
+    public async Task LocalRegistrationRoutesAreAbsentByDefault(string path)
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        var routes = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        Assert.DoesNotContain(routes.Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == path);
+    }
+
     private static readonly Guid TestAccountId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly Guid TestUserId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     [Fact]
@@ -628,9 +641,64 @@ public sealed class IdentitySecurityTests
         Assert.Equal(OpenIdConnectResponseType.Code, options.ResponseType);
         Assert.True(options.UsePkce);
         Assert.False(options.SaveTokens);
+        Assert.False(options.GetClaimsFromUserInfoEndpoint);
+        Assert.DoesNotContain("offline_access", options.Scope);
         Assert.False(options.MapInboundClaims);
         Assert.True(options.RequireHttpsMetadata);
+        Assert.True(options.TokenValidationParameters.RequireSignedTokens);
+        Assert.True(options.TokenValidationParameters.RequireExpirationTime);
+        Assert.True(options.TokenValidationParameters.ValidateIssuer);
+        Assert.True(options.TokenValidationParameters.ValidateAudience);
+        Assert.True(options.TokenValidationParameters.ValidateLifetime);
         Assert.NotNull(options.Events.OnTokenValidated);
+    }
+
+    [Fact]
+    public async Task AccountRoleAloneDoesNotGrantAdministrationAccess()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var client = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(PlatformClaims.Role, PlatformRoles.Owner)], "test", PlatformClaims.Subject, PlatformClaims.Role));
+
+        var result = await authorization.AuthorizeAsync(client, null, AuthorizationPolicies.AdministrationAccess);
+
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task AdministrationRequiresCurrentDatabaseGrantAndFreshMfa()
+    {
+        var permissions = new TestLocalPermissionReader();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<ILocalPermissionReader>(permissions)));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var identity = new ClaimsIdentity(
+            [
+                new Claim(PlatformClaims.Subject, TestUserId.ToString("D")),
+                new Claim(PlatformClaims.Permission, AuthorizationPolicies.AdministrationAccess),
+            ], "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        Assert.False((await authorization.AuthorizeAsync(principal, null, AuthorizationPolicies.AdministrationAccess)).Succeeded);
+        permissions.Granted = true;
+        Assert.False((await authorization.AuthorizeAsync(principal, null, AuthorizationPolicies.AdministrationAccess)).Succeeded);
+        identity.AddClaim(new Claim(PlatformClaims.AuthenticationMethod, "mfa"));
+        identity.AddClaim(new Claim(PlatformClaims.AuthenticationTime,
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+        Assert.True((await authorization.AuthorizeAsync(principal, null, AuthorizationPolicies.AdministrationAccess)).Succeeded);
+        permissions.Granted = false;
+        Assert.False((await authorization.AuthorizeAsync(principal, null, AuthorizationPolicies.AdministrationAccess)).Succeeded);
+    }
+
+    private sealed class TestLocalPermissionReader : ILocalPermissionReader
+    {
+        public bool Granted { get; set; }
+
+        public Task<bool> HasPermissionAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Granted && userId == TestUserId && permission == AuthorizationPolicies.AdministrationAccess);
     }
 
     [Fact]

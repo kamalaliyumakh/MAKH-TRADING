@@ -5,6 +5,7 @@ using MAKH.Infrastructure.Persistence.IdentityAccount;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -52,7 +53,26 @@ public static class IdentityServiceCollectionExtensions
             configuration.GetConnectionString("Platform")
             ?? "Host=localhost;Database=makh_identity_disabled;Username=makh_runtime"));
         services.AddScoped<IPersistedIdentityResolver, PostgresPersistedIdentityResolver>();
+        services.AddScoped<ILocalPermissionReader, PostgresLocalPermissionReader>();
+        services.AddScoped<IAuthorizationHandler, LocalPermissionHandler>();
         services.AddScoped<OidcPersistedIdentityClaimsMapper>();
+        services.AddScoped<LocalAccountRegistration>();
+        services.AddScoped<LocalOtpService>();
+        services.AddScoped<LocalEmailVerification>();
+        services.AddScoped<LocalPasswordSignIn>();
+        services.AddScoped<LocalAccessTokenIssuer>();
+        services.AddHttpClient<IdentityMessageDelivery>(client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHostedService<AccessApprovalNoticeDispatcher>();
+        services.AddIdentityCore<LocalIdentityUser>(options =>
+            {
+                options.User.RequireUniqueEmail = true;
+                options.SignIn.RequireConfirmedEmail = true;
+                options.Lockout.AllowedForNewUsers = true;
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<PlatformDbContext>()
+            .AddDefaultTokenProviders();
 
         services.AddAuthentication(options =>
             {
@@ -61,6 +81,8 @@ public static class IdentityServiceCollectionExtensions
                 options.DefaultSignOutScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             })
+            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, LocalJwtAuthenticationHandler>(
+                LocalJwtAuthenticationHandler.SchemeName, _ => { })
             .AddCookie(options =>
             {
                 options.Cookie.Name = SessionCookieName;
@@ -94,13 +116,17 @@ public static class IdentityServiceCollectionExtensions
                 options.ResponseType = OpenIdConnectResponseType.Code;
                 options.UsePkce = true;
                 options.SaveTokens = false;
-                options.GetClaimsFromUserInfoEndpoint = true;
+                options.GetClaimsFromUserInfoEndpoint = false;
                 options.MapInboundClaims = false;
                 options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.Scope.Clear();
                 options.Scope.Add("openid");
                 options.Scope.Add("profile");
-                options.Scope.Add("offline_access");
+                options.TokenValidationParameters.RequireSignedTokens = true;
+                options.TokenValidationParameters.RequireExpirationTime = true;
+                options.TokenValidationParameters.ValidateIssuer = true;
+                options.TokenValidationParameters.ValidateAudience = true;
+                options.TokenValidationParameters.ValidateLifetime = true;
                 options.TokenValidationParameters.NameClaimType = "name";
                 options.TokenValidationParameters.RoleClaimType = PlatformClaims.Role;
                 options.Events.OnTokenValidated = async context =>
@@ -136,6 +162,10 @@ public static class IdentityServiceCollectionExtensions
                 policy.RequireAuthenticatedUser().RequireClaim(PlatformClaims.AccountMode, "paper"))
             .AddPolicy(AuthorizationPolicies.FreshMfa, policy =>
                 policy.RequireAuthenticatedUser().AddRequirements(freshMfa))
+            .AddPolicy(AuthorizationPolicies.AdministrationAccess, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new LocalPermissionRequirement(AuthorizationPolicies.AdministrationAccess))
+                    .AddRequirements(freshMfa))
             .AddPolicy(AuthorizationPolicies.RiskAdministration, policy =>
                 policy.RequireAuthenticatedUser()
                     .RequireRole(PlatformRoles.RiskAdministrator)

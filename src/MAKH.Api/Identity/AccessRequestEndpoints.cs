@@ -1,0 +1,105 @@
+using MAKH.Application.Security;
+using MAKH.Infrastructure.Persistence;
+using MAKH.Infrastructure.Persistence.IdentityAccount;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace MAKH.Api.Identity;
+
+internal static class AccessRequestEndpoints
+{
+    public static void MapAccessRequests(this WebApplication app)
+    {
+        if (!app.Configuration.GetValue<bool>("AccessRequests:Enabled")) return;
+
+        app.MapPost("/api/v1/access-requests", SubmitAsync).AllowAnonymous()
+            .RequireRateLimiting(LocalRegistrationEndpoints.Policy);
+        var review = app.MapGroup("/api/v1/administration/access-requests")
+            .RequireAuthorization(AuthorizationPolicies.AdministrationAccess);
+        review.MapGet("/permission", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.NoContent();
+        });
+        review.MapGet("/", ListAsync);
+        review.MapPost("/{id:guid}/decision", DecideAsync);
+    }
+
+    private static async Task<IResult> SubmitAsync(Submission input, PlatformDbContext database,
+        TimeProvider clock, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!string.IsNullOrWhiteSpace(input.Website)) return Results.Accepted();
+        var name = input.Name?.Trim();
+        var email = input.Email?.Trim();
+        var country = input.Country?.Trim().ToUpperInvariant();
+        if (name is not { Length: > 0 and <= 100 } || email is not { Length: > 0 and <= 254 }
+            || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)
+            || country is not { Length: 2 } || !country.All(char.IsAsciiLetterUpper)
+            || input.IntendedUse is not ("research" or "paper" or "risk")
+            || input.Experience is not (null or "" or "new" or "developing" or "experienced")
+            || input.ContactPreference is not (null or "" or "email" or "plain-text") || !input.Consent)
+        {
+            return Results.BadRequest(new { message = "Check the required fields and confirm consent." });
+        }
+
+        database.AccessRequests.Add(new AccessRequestRecord
+        {
+            Id = Guid.NewGuid(), Name = name, Email = email, NormalizedEmail = email.ToUpperInvariant(),
+            Country = country, IntendedUse = input.IntendedUse, Experience = input.Experience,
+            ContactPreference = input.ContactPreference, SubmittedAt = clock.GetUtcNow(),
+        });
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_access_requests_email" })
+        {
+            // Do not disclose whether the email already submitted a request.
+        }
+        return Results.Accepted();
+    }
+
+    private static async Task<IResult> ListAsync(AccessRequestStatus? status, int? offset,
+        PlatformDbContext database, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var state = status ?? AccessRequestStatus.Pending;
+        if (!Enum.IsDefined(state) || offset is < 0 or > 10_000) return Results.BadRequest();
+        var rows = await database.AccessRequests.AsNoTracking().Where(row => row.Status == state)
+            .OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id).Skip(offset ?? 0).Take(50)
+            .Select(row => new { row.Id, row.Name, row.Email, row.Country, row.IntendedUse,
+                row.Experience, row.ContactPreference, row.SubmittedAt, Status = row.Status.ToString(),
+                row.ReviewedAt, row.ReviewedBy, row.ApprovalNoticePending,
+                row.ApprovalNoticeAttempts, row.ApprovalNoticeSentAt })
+            .ToListAsync(cancellationToken);
+        return Results.Ok(rows);
+    }
+
+    private static async Task<IResult> DecideAsync(Guid id, Decision input, PlatformDbContext database,
+        TimeProvider clock, IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+        if (!Guid.TryParse(context.User.FindFirst(PlatformClaims.Subject)?.Value, out var reviewer)
+            || reviewer == Guid.Empty) return Results.Forbid();
+        if (input.Status is not ("Approved" or "Declined")) return Results.BadRequest();
+
+        var approved = input.Status == "Approved";
+        var status = approved ? AccessRequestStatus.Approved : AccessRequestStatus.Declined;
+        var reviewedAt = clock.GetUtcNow();
+        var changed = await database.AccessRequests
+            .Where(row => row.Id == id && row.Status == AccessRequestStatus.Pending)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, status)
+                .SetProperty(row => row.ReviewedAt, reviewedAt)
+                .SetProperty(row => row.ReviewedBy, reviewer)
+                .SetProperty(row => row.ApprovalNoticePending, approved), cancellationToken);
+        return changed == 1 ? Results.NoContent() : Results.Conflict();
+    }
+
+    internal sealed record Submission(string? Name, string? Email, string? Country, string? IntendedUse,
+        string? Experience, string? ContactPreference, bool Consent, string? Website);
+    internal sealed record Decision(string Status);
+}

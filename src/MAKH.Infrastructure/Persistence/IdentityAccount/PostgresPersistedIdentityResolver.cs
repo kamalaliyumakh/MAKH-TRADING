@@ -32,7 +32,7 @@ public sealed class PostgresPersistedIdentityResolver(IDbContextFactory<Platform
             return null;
         }
 
-        var userIsActive = await dbContext.Users
+        var userIsActive = await dbContext.PlatformUsers
             .AnyAsync(user => user.Id == identity.UserId && user.DisabledAt == null, cancellationToken);
         if (!userIsActive)
         {

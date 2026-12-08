@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ReportsService } from './reports.service';
 
 @Component({
@@ -11,12 +11,22 @@ import { ReportsService } from './reports.service';
 })
 export class ReportsPage {
   readonly report = inject(ReportsService).snapshot;
+  readonly reportDate = this.report.tradingDate.slice(0, 10);
+  readonly from = signal('');
+  readonly to = signal('');
+  readonly invalidRange = computed(() => !!this.from() && !!this.to() && this.from() > this.to());
+  readonly matchesRange = computed(
+    () =>
+      !this.invalidRange() &&
+      (!this.from() || this.reportDate >= this.from()) &&
+      (!this.to() || this.reportDate <= this.to()),
+  );
   readonly adherenceTotal = computed(
     () =>
       this.report.adherence.passed + this.report.adherence.breached + this.report.adherence.unknown,
   );
-  readonly adherenceRate = computed(
-    () => (this.adherenceTotal() === 0 ? 0 : (this.report.adherence.passed / this.adherenceTotal()) * 100),
+  readonly adherenceRate = computed(() =>
+    this.adherenceTotal() === 0 ? 0 : (this.report.adherence.passed / this.adherenceTotal()) * 100,
   );
 
   pnlPoints(): string {

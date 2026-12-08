@@ -38,7 +38,12 @@ p {
   gap: var(--makh-space-1);
   padding: var(--makh-space-4);
   border-left: 0.3rem solid #b42318;
-  background: #fff1f0;
+  background: #291b24;
+  color: #fce9eb;
+}
+.lockout :is(strong, span),
+.warning :is(strong, span) {
+  color: #fce9eb;
 }
 .layout {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -11,6 +11,7 @@ import { TradingService } from './trading.service';
 })
 export class TradingPage implements OnInit {
   readonly trading = inject(TradingService);
+  readonly orderType = new FormControl<'Limit' | 'Market' | 'Stop'>('Limit', { nonNullable: true });
   readonly ticket = new FormGroup({
     symbol: new FormControl('SYNB', {
       nonNullable: true,
@@ -33,7 +34,7 @@ export class TradingPage implements OnInit {
   }
 
   review(): void {
-    if (this.ticket.invalid) return;
+    if (this.orderType.value !== 'Limit' || this.ticket.invalid) return;
     this.trading.preview(this.ticket.getRawValue());
   }
 

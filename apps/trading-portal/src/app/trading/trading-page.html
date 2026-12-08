@@ -22,7 +22,7 @@
     <form class="ticket card" [formGroup]="ticket" (ngSubmit)="review()">
       <div>
         <p class="eyebrow">Order ticket</p>
-        <h2>Prepare a paper limit order</h2>
+        <h2>Prepare a paper order</h2>
       </div>
       <label>Symbol<input formControlName="symbol" maxlength="5" autocomplete="off" /></label>
       <label
@@ -33,8 +33,38 @@
       >
       <label>Quantity<input type="number" formControlName="quantity" min="1" max="500000" /></label>
       <label
-        >Limit price<input type="number" formControlName="limitPrice" min="3" max="7" step="0.01"
-      /></label>
+        >Order type
+        <select
+          [formControl]="orderType"
+          (change)="clearConfirmation()"
+          aria-describedby="order-type-help"
+        >
+          <option value="Limit">Limit</option>
+          <option value="Market">Market</option>
+          <option value="Stop">Stop</option>
+        </select>
+      </label>
+      <p class="hint" id="order-type-help">
+        @switch (orderType.value) {
+          @case ('Market') {
+            A market order seeks the best available price. Market-order review is not available in
+            this demo.
+          }
+          @case ('Stop') {
+            A stop order triggers when a set price is reached. Stop-order review is not available in
+            this demo.
+          }
+          @default {
+            A limit order sets the highest price you’ll pay to buy or the lowest price you’ll accept
+            to sell.
+          }
+        }
+      </p>
+      @if (orderType.value === 'Limit') {
+        <label
+          >Limit price<input type="number" formControlName="limitPrice" min="3" max="7" step="0.01"
+        /></label>
+      }
       <label
         >Protective stop<input type="number" formControlName="stopPrice" min="0.01" step="0.01"
       /></label>
@@ -42,7 +72,10 @@
         Discovery guardrails: price $3–$7 and public float up to 500,000 shares. Order quantity is
         separate and always requires final server-side position, exposure and loss-limit checks.
       </p>
-      <button type="submit" [disabled]="ticket.invalid || trading.accountId() === null">
+      <button
+        type="submit"
+        [disabled]="orderType.value !== 'Limit' || ticket.invalid || trading.accountId() === null"
+      >
         Review paper order
       </button>
     </form>

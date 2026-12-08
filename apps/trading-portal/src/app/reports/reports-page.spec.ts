@@ -32,11 +32,24 @@ describe('ReportsPage', () => {
     expect(text).toContain('Fail-closed aggregation');
   });
 
-  it('contains no forms or consequential controls', () => {
+  it('filters by inclusive dates, reports invalid ranges and clears the filter', () => {
     const fixture = TestBed.createComponent(ReportsPage);
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('button')).toBeNull();
     expect(element.querySelector('form')).toBeNull();
+    fixture.componentInstance.from.set('2026-08-20');
+    fixture.componentInstance.to.set('2026-08-20');
+    fixture.detectChanges();
+    expect(element.querySelector('.summary-grid')).not.toBeNull();
+    fixture.componentInstance.to.set('2026-08-19');
+    fixture.detectChanges();
+    expect(element.textContent).toContain('The start date must be on or before the end date.');
+    fixture.componentInstance.from.set('');
+    fixture.detectChanges();
+    expect(element.textContent).toContain('No reports match these dates.');
+    expect(element.querySelector('.summary-grid')).toBeNull();
+    element.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.summary-grid')).not.toBeNull();
   });
 });

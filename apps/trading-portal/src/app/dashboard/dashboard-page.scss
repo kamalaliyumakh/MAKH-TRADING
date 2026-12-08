@@ -11,8 +11,16 @@
   box-shadow: var(--makh-shadow-sm);
 }
 .state-panel--blocked {
-  border-color: #c2410c;
-  background: #fff1ed;
+  border-color: #a76647;
+  background: #241b21;
+  color: #f7e9e5;
+}
+.state-panel--blocked h1,
+.state-panel--blocked p:not(.eyebrow) {
+  color: #f7e9e5;
+}
+.state-panel--blocked .eyebrow {
+  color: #ffb387;
 }
 .dashboard::before {
   position: fixed;

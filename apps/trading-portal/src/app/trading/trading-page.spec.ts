@@ -93,6 +93,17 @@ describe('TradingPage', () => {
     expect(text.indexOf('New entries are locked')).toBeLessThan(text.indexOf('Order ticket'));
   });
 
+  it.each(['Market', 'Stop'] as const)('does not send unsupported %s orders for review', (type) => {
+    const fixture = render();
+    fixture.componentInstance.orderType.setValue(type);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[formControlName="limitPrice"]')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    fixture.componentInstance.review();
+    http.expectNone('/api/v1/trading/orders/review');
+  });
+
   it('requires review and never enables submission', () => {
     const fixture = render();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(

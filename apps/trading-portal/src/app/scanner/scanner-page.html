@@ -7,6 +7,7 @@
         Review versioned discovery evidence. A candidate is not a recommendation, risk approval, or
         instruction to trade.
       </p>
+      <p class="lede">This demo uses synthetic market inputs, not a live market feed.</p>
     </div>
     <span class="quality" [attr.data-quality]="run().quality">{{ run().quality }} data</span>
   </div>
@@ -90,7 +91,8 @@
         }
       </ol>
       <p>
-        Stage counts explain filtering only; they do not measure trade quality or expected return.
+        Each rule is counted independently against the same sample. Qualified means all required
+        rules passed. These counts do not measure trade quality or expected return.
       </p>
     </section>
 

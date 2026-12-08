@@ -45,7 +45,7 @@ start_services() {
     -p WorkingDirectory="$dir/api" "$dotnet" "$dir/api/MAKH.Api.dll" \
     --urls=http://127.0.0.1:18561 --Platform:EntryLocked=true \
     --Platform:AccountMode=synthetic --Identity:Enabled=false --Realtime:OutboxDispatcher:Enabled=false \
-    --LocalIdentity:RegistrationEnabled=false --LocalIdentity:SignInEnabled=false \
+    --LocalIdentity:RegistrationEnabled=false \
     --AccessRequests:Enabled=false --AccessRequests:ApprovalDeliveryEnabled=false || return 1
   systemd-run "${common[@]}" --unit="${units[1]}" -p PrivateNetwork=yes \
     -p WorkingDirectory="$dir/worker" "$dotnet" "$dir/worker/MAKH.Worker.dll" \

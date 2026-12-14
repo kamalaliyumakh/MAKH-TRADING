@@ -39,7 +39,8 @@ internal static class LocalRegistrationEndpoints
             HttpContext context, CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (testerOnly && !string.Equals(input.Email?.Trim(), testerEmail, StringComparison.OrdinalIgnoreCase))
+            var email = input.Email?.Trim() ?? string.Empty;
+            if (testerOnly && !string.Equals(email, testerEmail, StringComparison.OrdinalIgnoreCase))
             {
                 return Results.Accepted(value: new
                 {
@@ -47,14 +48,14 @@ internal static class LocalRegistrationEndpoints
                     message = "If verification is available for this request, a code will be sent.",
                 });
             }
-            var result = await registration.RegisterAsync(input.Name, input.Email, input.Password, cancellationToken);
+            var result = await registration.RegisterAsync(input.Name, email, input.Password, cancellationToken);
             if (!result.Succeeded && !result.Errors.Any(error => error.Code == "DuplicateEmail"))
             {
                 return Results.BadRequest(new { message = "Enter a valid name and email and a password that meets the password requirements." });
             }
 
             var challengeId = Guid.NewGuid();
-            if (result.Succeeded && await users.FindByEmailAsync(input.Email.Trim()) is { } user)
+            if (result.Succeeded && await users.FindByEmailAsync(email) is { } user)
             {
                 try
                 {

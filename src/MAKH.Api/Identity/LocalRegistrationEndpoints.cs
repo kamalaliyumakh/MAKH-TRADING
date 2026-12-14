@@ -55,7 +55,9 @@ internal static class LocalRegistrationEndpoints
             }
 
             var challengeId = Guid.NewGuid();
-            if (result.Succeeded && await users.FindByEmailAsync(email) is { } user)
+            if (await users.FindByEmailAsync(email) is { } user
+                && (result.Succeeded || (testerOnly && !user.EmailConfirmed
+                    && await users.CheckPasswordAsync(user, input.Password))))
             {
                 try
                 {

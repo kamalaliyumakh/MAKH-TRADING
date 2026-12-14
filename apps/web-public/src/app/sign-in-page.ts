@@ -9,7 +9,7 @@ import { Component, isDevMode } from '@angular/core';
       <p class="intro">Explore the scanner, risk controls, and reports with sample data.</p>
       <div class="actions">
         <a class="primary-link" [href]="portalBase + '/login'">Sign in to the demo</a>
-        <a class="secondary-link" [href]="portalBase + '/register'">Create a demo account</a>
+        <a class="secondary-link" [href]="portalBase + '/enroll'">Set up an approved account</a>
       </div>
       <aside class="disclosure" aria-label="Demo account limitations">
         <strong>Temporary browser account</strong>

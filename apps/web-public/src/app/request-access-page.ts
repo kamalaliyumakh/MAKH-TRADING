@@ -22,9 +22,9 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'duplicate' | 'unavaila
       @if (state() === 'accepted' || state() === 'duplicate') {
         <section #resultPanel class="result-panel" role="status" tabindex="-1">
           <p class="page-eyebrow">
-            {{ state() === 'duplicate' ? 'Request already received' : 'Request received' }}
+            Preview only — not submitted
           </p>
-          <h2>Keep reference {{ referenceId() }} for follow-up.</h2>
+          <h2>Access requests are not open yet.</h2>
           <p>
             This preview did not transmit or email your details. Production storage, retention,
             notifications, and response timing remain disabled until approved.

@@ -121,6 +121,24 @@ public sealed class LocalRegistrationIntegrationTests
             dashboardRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
             using var dashboard = await client.SendAsync(dashboardRequest);
             Assert.Equal(HttpStatusCode.OK, dashboard.StatusCode);
+            foreach (var module in new[] { "trading", "risk" })
+            {
+                foreach (var (requestedId, expected) in new[]
+                {
+                    (accountId, HttpStatusCode.OK), (Guid.NewGuid(), HttpStatusCode.Forbidden),
+                })
+                {
+                    using var overviewRequest = new HttpRequestMessage(HttpMethod.Get,
+                        $"/api/v1/{module}/accounts/{requestedId}/overview");
+                    overviewRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+                    using var overview = await client.SendAsync(overviewRequest);
+                    Assert.Equal(expected, overview.StatusCode);
+                }
+            }
+            using var scannerRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/scanner/snapshot");
+            scannerRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+            using var scanner = await client.SendAsync(scannerRequest);
+            Assert.Equal(HttpStatusCode.NotFound, scanner.StatusCode);
             using var adminRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/administration/access-requests/permission");
             adminRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
             using var admin = await client.SendAsync(adminRequest);

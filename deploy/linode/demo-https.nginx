@@ -10,7 +10,23 @@ server {
         return 308 /portal/;
     }
 
+    location ~ ^/auth/local/(register|verify-email|sign-in(/verify)?|session)$ {
+        proxy_pass http://127.0.0.1:18561;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        add_header Cache-Control no-store always;
+    }
+
+    location ~ ^/api/v1/(session|dashboard|journal|scanner/(snapshot|runs/[0-9a-fA-F-]+)|symbols/[^/]+/workspace|(trading|risk)/accounts/[0-9a-fA-F-]+/overview)$ {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:18561;
+        proxy_set_header Host $host;
+        add_header Cache-Control no-store always;
+    }
+
     location /portal/ {
+        sub_filter "<head>" "<head><meta name=\"makh-auth-mode\" content=\"trading\">";
         alias /opt/makh-trading-dev/actions-current/angular/trading-portal/browser/;
         index index.html;
         try_files $uri $uri/ /portal/index.html;

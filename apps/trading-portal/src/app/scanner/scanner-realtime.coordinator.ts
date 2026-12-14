@@ -1,6 +1,7 @@
 import { Injectable, Injector, inject } from '@angular/core';
 import { ScannerRealtimeService } from './scanner-realtime.service';
 import { ScannerRecoverySource } from './scanner-api-snapshot.service';
+import { HOSTED_TRADING_AUTH } from '../auth/trading-session.service';
 import {
   SCANNER_REALTIME_ENABLED,
   ScannerTransport,
@@ -10,6 +11,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class ScannerRealtimeCoordinator {
   private readonly enabled = inject(SCANNER_REALTIME_ENABLED);
+  private readonly hosted = inject(HOSTED_TRADING_AUTH);
   private readonly injector = inject(Injector);
   private readonly realtime = inject(ScannerRealtimeService);
   private transport: ScannerTransport | null = null;
@@ -17,8 +19,13 @@ export class ScannerRealtimeCoordinator {
   private recoveryGeneration = 0;
 
   async start(): Promise<void> {
-    if (!this.enabled || this.started) return;
+    if ((!this.enabled && !this.hosted) || this.started) return;
     this.started = true;
+    if (this.hosted) {
+      this.realtime.beginInitialLoad();
+      await this.recover(true);
+      return;
+    }
     this.transport = this.injector.get(ScannerTransport);
     const callbacks: ScannerTransportCallbacks = {
       delta: (delta) => {
@@ -60,6 +67,8 @@ export class ScannerRealtimeCoordinator {
     } catch (error) {
       if (this.started && generation === this.recoveryGeneration) {
         if (this.isAccessDenied(error)) this.realtime.accessDenied();
+        else if (this.hosted && initial && (error as { status?: number } | null)?.status === 404)
+          this.realtime.noPublishedSnapshot();
         else if (initial) this.realtime.initialLoadFailed();
         else this.realtime.recoveryFailed('Authoritative scanner snapshot recovery failed.');
       }

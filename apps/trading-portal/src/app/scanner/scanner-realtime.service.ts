@@ -96,6 +96,11 @@ export class ScannerRealtimeService {
     this.recoveryReasonState.set('Scanner evidence is unavailable; retry is required.');
   }
 
+  noPublishedSnapshot(): void {
+    this.availabilityState.set('Empty');
+    this.recoveryReasonState.set('');
+  }
+
   connectionRestored(): void {
     this.requireRecovery('Connection restored; authoritative snapshot required.');
   }

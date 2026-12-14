@@ -11,7 +11,7 @@ export const HOSTED_TRADING_AUTH = new InjectionToken<boolean>('Hosted Trading a
 });
 
 const readApi =
-  /^\/api\/v1\/(?:session|dashboard|journal|scanner\/(?:snapshot|runs\/[a-f0-9-]{36})|symbols\/[^/?]+\/workspace)$/i;
+  /^\/api\/v1\/(?:session|dashboard|journal|scanner\/(?:snapshot|runs\/[a-f0-9-]{36})|symbols\/[^/?]+\/workspace|(?:trading|risk)\/accounts\/[a-f0-9-]{36}\/overview)$/i;
 
 @Injectable({ providedIn: 'root' })
 export class TradingSessionService {

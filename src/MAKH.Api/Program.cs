@@ -243,7 +243,7 @@ trading.MapGet("/accounts/{accountId:guid}/overview", (
     return !IsAuthorizedAccount(context, accountId)
         ? Results.Forbid()
         : Results.Ok(service.Overview(accountId, clock.UtcNow));
-});
+}).WithMetadata(new LocalJwtReadAccess());
 
 trading.MapPost("/orders/review", async (PaperOrderReviewRequest request, HttpContext context,
     IAntiforgery antiforgery, IClock clock, PaperTradingOverviewService service) =>
@@ -269,7 +269,7 @@ risk.MapGet("/accounts/{accountId:guid}/overview", (Guid accountId, HttpContext 
         return !IsAuthorizedAccount(context, accountId)
             ? Results.Forbid()
             : Results.Ok(service.Overview(accountId, clock.UtcNow));
-    });
+    }).WithMetadata(new LocalJwtReadAccess());
 
 risk.MapPost("/containment/preview", async (
         ContainmentPreviewRequest request,

@@ -15,3 +15,6 @@ export const localUatAuthGuard: CanActivateFn = (_route, state) => {
 
 export const demoOnlyGuard: CanActivateFn = () =>
   !inject(HOSTED_TRADING_AUTH) || inject(Router).createUrlTree(['/login']);
+
+export const hostedOnlyGuard: CanActivateFn = () =>
+  inject(HOSTED_TRADING_AUTH) || inject(Router).createUrlTree(['/login']);

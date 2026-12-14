@@ -29,7 +29,9 @@ internal static class LocalRegistrationEndpoints
     public static void MapLocalRegistration(this WebApplication app)
     {
         MapSignIn(app);
-        if (!app.Configuration.GetValue<bool>("LocalIdentity:RegistrationEnabled")) return;
+        var testerEmail = app.Configuration["LocalIdentity:TesterRegistrationEmail"]?.Trim();
+        var testerOnly = !string.IsNullOrWhiteSpace(testerEmail);
+        if (!testerOnly && !app.Configuration.GetValue<bool>("LocalIdentity:RegistrationEnabled")) return;
 
         var group = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(Policy);
         group.MapPost("/register", async (RegisterRequest input, LocalAccountRegistration registration,
@@ -37,6 +39,14 @@ internal static class LocalRegistrationEndpoints
             HttpContext context, CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            if (testerOnly && !string.Equals(input.Email?.Trim(), testerEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Accepted(value: new
+                {
+                    challengeId = Guid.NewGuid(),
+                    message = "If verification is available for this request, a code will be sent.",
+                });
+            }
             var result = await registration.RegisterAsync(input.Name, input.Email, input.Password, cancellationToken);
             if (!result.Succeeded && !result.Errors.Any(error => error.Code == "DuplicateEmail"))
             {

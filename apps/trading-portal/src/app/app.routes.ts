@@ -5,7 +5,7 @@ import { SymbolWorkspacePage } from './symbol-workspace/symbol-workspace-page';
 import { TradingPage } from './trading/trading-page';
 import { RiskConsolePage } from './risk-console/risk-console-page';
 import { JournalPage } from './journal/journal-page';
-import { demoOnlyGuard, localUatAuthGuard } from './auth/auth.guard';
+import { demoOnlyGuard, hostedOnlyGuard, localUatAuthGuard } from './auth/auth.guard';
 import { LoginPage } from './auth/login-page';
 import { RegisterPage } from './auth/register-page';
 import { VerifyEmailPage } from './auth/verify-email-page';
@@ -15,6 +15,13 @@ import { TwoFactorPage } from './auth/two-factor-page';
 
 export const routes: Routes = [
   { path: 'login', component: LoginPage, title: 'Sign In — MAKH Trading' },
+  {
+    path: 'enroll',
+    canActivate: [hostedOnlyGuard],
+    loadComponent: () =>
+      import('./auth/tester-enrollment-page').then((page) => page.TesterEnrollmentPage),
+    title: 'Account Setup — MAKH Trading',
+  },
   {
     path: 'register',
     component: RegisterPage,

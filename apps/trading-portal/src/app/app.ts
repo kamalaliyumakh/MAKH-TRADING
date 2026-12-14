@@ -98,6 +98,7 @@ export class App {
   private setRouteState(url: string): void {
     this.authRoute.set(
       url.startsWith('/login') ||
+        url.split(/[?#]/, 1)[0] === '/enroll' ||
         url.startsWith('/register') ||
         url.startsWith('/verify-email') ||
         url.startsWith('/forgot-password') ||

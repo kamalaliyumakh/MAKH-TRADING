@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LocalUatAuthService } from './local-uat-auth.service';
@@ -16,7 +16,16 @@ import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.se
       </div>
       <h1>Two-factor authentication</h1>
       @if (hosted) {
-        <p class="lede">Enter the six-digit code sent to your email if sign-in is available.</p>
+        <p class="lede">Enter the six-digit code sent to your email.</p>
+        @if (seconds() > 0) {
+          <p>
+            Code expires in <strong>{{ countdown() }}</strong
+            >.
+          </p>
+        } @else {
+          <p role="status">The code has expired or this sign-in is no longer active.</p>
+          <button type="button" [disabled]="busy()" (click)="resend()">Send a new code</button>
+        }
       } @else {
         <p class="lede">Enter the six-digit challenge for {{ email }}.</p>
         <p class="boundary">
@@ -38,7 +47,9 @@ import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.se
             maxlength="6"
             required
         /></label>
-        <button type="submit" [disabled]="busy()">Verify and continue</button>
+        <button type="submit" [disabled]="busy() || (hosted && seconds() === 0)">
+          Verify and continue
+        </button>
       </form>
       <p class="secondary"><a routerLink="/login">Cancel and return to sign in</a></p>
     </article>
@@ -55,10 +66,39 @@ export class TwoFactorPage {
   protected readonly testCode = signal(this.hosted ? '' : this.auth.pendingMfaCode(this.email));
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly seconds = signal(this.trading?.codeSecondsRemaining ?? 0);
+  protected readonly countdown = computed(
+    () => `${Math.floor(this.seconds() / 60)}:${String(this.seconds() % 60).padStart(2, '0')}`,
+  );
   protected code = '';
 
+  constructor() {
+    if (this.trading) {
+      const timer = setInterval(
+        () => this.seconds.set(this.trading?.codeSecondsRemaining ?? 0),
+        250,
+      );
+      inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    }
+  }
+
+  protected async resend(): Promise<void> {
+    if (!this.trading || this.busy() || this.seconds() > 0) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.code = '';
+    try {
+      await this.trading.resend();
+      this.seconds.set(this.trading.codeSecondsRemaining);
+    } catch {
+      this.error.set('A new code could not be sent. Return to sign in and try again.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   protected async submit(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || (this.hosted && this.seconds() === 0)) return;
     this.busy.set(true);
     this.error.set('');
     try {

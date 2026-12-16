@@ -21,8 +21,10 @@ describe('TradingSessionService', () => {
     const client = TestBed.inject(HttpClient);
     const challengeId = '11111111-1111-1111-1111-111111111111';
     const begin = service.begin('trader@example.test', 'test-password');
-    requests.expectOne('/auth/local/sign-in').flush({ challengeId });
+    requests.expectOne('/auth/local/sign-in').flush({ challengeId, expiresIn: 300 });
     await begin;
+    expect(service.codeSecondsRemaining).toBeGreaterThan(0);
+    await expect(service.resend()).rejects.toThrow('Cannot resend code');
     const verify = service.verify('012345');
     requests
       .expectOne('/auth/local/sign-in/verify')

@@ -17,6 +17,7 @@ const readApi =
 export class TradingSessionService {
   private readonly http = inject(HttpClient);
   private challengeId: string | null = null;
+  private codeDeadline = 0;
   private accessToken: string | null = null;
   private expiresAt = 0;
 
@@ -27,11 +28,37 @@ export class TradingSessionService {
   async begin(email: string, password: string): Promise<void> {
     this.clear();
     const result = await firstValueFrom(
-      this.http.post<{ challengeId: string }>('/auth/local/sign-in', { email, password }),
+      this.http.post<{ challengeId: string; expiresIn: number }>('/auth/local/sign-in', {
+        email,
+        password,
+      }),
     );
-    if (!result?.challengeId || !/^[a-f0-9-]{36}$/i.test(result.challengeId))
+    this.setChallenge(result);
+  }
+
+  get codeSecondsRemaining(): number {
+    return Math.max(0, Math.ceil((this.codeDeadline - Date.now()) / 1000));
+  }
+
+  async resend(): Promise<void> {
+    if (!this.challengeId || this.codeSecondsRemaining > 0) throw new Error('Cannot resend code');
+    const result = await firstValueFrom(
+      this.http.post<{ challengeId: string; expiresIn: number }>('/auth/local/sign-in/resend', {
+        challengeId: this.challengeId,
+      }),
+    );
+    this.setChallenge(result);
+  }
+
+  private setChallenge(result: { challengeId: string; expiresIn: number }): void {
+    if (
+      !result?.challengeId ||
+      !/^[a-f0-9-]{36}$/i.test(result.challengeId) ||
+      result.expiresIn !== 300
+    )
       throw new Error('Sign-in unavailable');
     this.challengeId = result.challengeId;
+    this.codeDeadline = Date.now() + result.expiresIn * 1000;
   }
 
   async verify(code: string): Promise<void> {
@@ -44,6 +71,7 @@ export class TradingSessionService {
       }),
     );
     this.challengeId = null;
+    this.codeDeadline = 0;
     if (typeof result?.accessToken !== 'string' || !result.accessToken || result.expiresIn !== 600)
       throw new Error('Sign-in unavailable');
     const session = await firstValueFrom(
@@ -60,6 +88,7 @@ export class TradingSessionService {
 
   clear(): void {
     this.challengeId = null;
+    this.codeDeadline = 0;
     this.accessToken = null;
     this.expiresAt = 0;
   }

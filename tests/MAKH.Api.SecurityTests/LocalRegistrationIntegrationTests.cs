@@ -8,6 +8,7 @@ using MAKH.Application.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -69,13 +70,27 @@ public sealed class LocalRegistrationIntegrationTests
         {
             email = registration.email, password = "incorrect",
         });
-        Assert.Equal(HttpStatusCode.Accepted, badPassword.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, badPassword.StatusCode);
         Assert.Equal(1, delivery.Count);
         using var signIn = await client.PostAsJsonAsync("/auth/local/sign-in", registration);
         Assert.Equal(HttpStatusCode.Accepted, signIn.StatusCode);
         Assert.Equal(2, delivery.Count);
         var signInResult = await signIn.Content.ReadFromJsonAsync<JsonElement>();
         var signInChallenge = signInResult.GetProperty("challengeId").GetGuid();
+        Assert.Equal(300, signInResult.GetProperty("expiresIn").GetInt32());
+        await using (var expiryScope = factory.Services.CreateAsyncScope())
+        {
+            var db = expiryScope.ServiceProvider.GetRequiredService<MAKH.Infrastructure.Persistence.PlatformDbContext>();
+            var expiredAt = DateTimeOffset.UtcNow.AddSeconds(-1);
+            await db.LocalOtpChallenges.Where(row => row.Id == signInChallenge)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ExpiresAt, expiredAt));
+        }
+        using var resend = await client.PostAsJsonAsync("/auth/local/sign-in/resend", new { challengeId = signInChallenge });
+        Assert.Equal(HttpStatusCode.Accepted, resend.StatusCode);
+        Assert.Equal(3, delivery.Count);
+        var renewedChallenge = (await resend.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeId").GetGuid();
+        Assert.NotEqual(signInChallenge, renewedChallenge);
+        signInChallenge = renewedChallenge;
         using var signedIn = await client.PostAsJsonAsync("/auth/local/sign-in/verify", new
         {
             challengeId = signInChallenge, code = delivery.Code,

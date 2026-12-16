@@ -85,8 +85,15 @@ export class LoginPage {
           ? { returnUrl }
           : { email: this.email.trim().toLowerCase(), returnUrl },
       });
-    } catch {
-      this.error.set('Sign-in could not be started. Check your details and try again.');
+    } catch (failure) {
+      const status = (failure as { status?: number } | null)?.status;
+      this.error.set(
+        status === 401
+          ? 'Sign-in failed. Check your email and password and try again.'
+          : status === 503
+            ? 'We could not send a sign-in code right now. Please try again shortly.'
+            : 'Sign-in could not be started. Check your details and try again.',
+      );
     } finally {
       this.password = '';
       this.busy.set(false);

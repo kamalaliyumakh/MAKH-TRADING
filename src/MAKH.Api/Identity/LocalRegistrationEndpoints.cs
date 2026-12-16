@@ -110,16 +110,32 @@ internal static class LocalRegistrationEndpoints
             HttpContext context, CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var challengeId = Guid.NewGuid();
             try
             {
-                challengeId = await signIn.BeginAsync(input.Email, input.Password, cancellationToken) ?? challengeId;
+                return await signIn.BeginAsync(input.Email, input.Password, cancellationToken) is { } challengeId
+                    ? Results.Accepted(value: new { challengeId, expiresIn = 300 })
+                    : Results.Json(new { message = "Sign-in failed. Check your email and password." },
+                        statusCode: StatusCodes.Status401Unauthorized);
             }
             catch (HttpRequestException)
             {
-                // Preserve the same response when delivery fails.
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
-            return Results.Accepted(value: new { challengeId, message = "If sign-in verification is available, a code will be sent." });
+        });
+        group.MapPost("/sign-in/resend", async (ResendRequest input, LocalPasswordSignIn signIn,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                return await signIn.ResendAsync(input.ChallengeId, cancellationToken) is { } challengeId
+                    ? Results.Accepted(value: new { challengeId, expiresIn = 300 })
+                    : Results.BadRequest(new { message = "A new code is unavailable. Start sign-in again." });
+            }
+            catch (HttpRequestException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
         });
         group.MapPost("/sign-in/verify", async (VerifyRequest input, LocalPasswordSignIn signIn,
             HttpContext context, CancellationToken cancellationToken) =>
@@ -133,6 +149,7 @@ internal static class LocalRegistrationEndpoints
     }
 
     internal sealed record SignInRequest(string Email, string Password);
+    internal sealed record ResendRequest(Guid ChallengeId);
     internal sealed record RegisterRequest(string Name, string Email, string Password);
     internal sealed record VerifyRequest(Guid ChallengeId, string Code);
 }

@@ -10,7 +10,8 @@ internal sealed class LocalPasswordSignIn(
     UserManager<LocalIdentityUser> users,
     LocalOtpService otp,
     IdentityMessageDelivery delivery,
-    LocalAccessTokenIssuer tokens)
+    LocalAccessTokenIssuer tokens,
+    TimeProvider clock)
 {
     public async Task<Guid?> BeginAsync(string email, string password, CancellationToken cancellationToken = default)
     {
@@ -37,7 +38,31 @@ internal sealed class LocalPasswordSignIn(
 
         if (!(await users.ResetAccessFailedCountAsync(user)).Succeeded) return null;
 
-        var challenge = await otp.IssueAsync(user.Id, LocalOtpPurpose.SignIn, cancellationToken);
+        return await SendAsync(user.Id, recipient, cancellationToken);
+    }
+
+    public async Task<Guid?> ResendAsync(Guid challengeId, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var eligible = database.LocalOtpChallenges.Where(row => row.Id == challengeId
+            && row.Purpose == LocalOtpPurpose.SignIn && row.ConsumedAt == null
+            && row.ExpiresAt <= now && row.ExpiresAt > now.AddMinutes(-5));
+        var candidate = await (from row in eligible
+            join user in database.Users on row.UserId equals user.Id
+            join platformUser in database.PlatformUsers on user.Id equals platformUser.Id
+            where user.EmailConfirmed && user.LockoutEnabled && platformUser.DisabledAt == null
+            select user).SingleOrDefaultAsync(cancellationToken);
+        if (candidate?.Email is not { Length: > 0 } recipient || await users.IsLockedOutAsync(candidate))
+            return null;
+        if (await eligible.ExecuteUpdateAsync(update => update.SetProperty(row => row.ConsumedAt, now),
+                cancellationToken) != 1)
+            return null;
+        return await SendAsync(candidate.Id, recipient, cancellationToken);
+    }
+
+    private async Task<Guid> SendAsync(Guid userId, string recipient, CancellationToken cancellationToken)
+    {
+        var challenge = await otp.IssueAsync(userId, LocalOtpPurpose.SignIn, cancellationToken);
         await delivery.SendEmailAsync(recipient, "Your MAKH Trading sign-in code",
             $"Your MAKH Trading sign-in code is {challenge.Code}. It expires in five minutes.", cancellationToken);
         return challenge.ChallengeId;

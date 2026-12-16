@@ -74,13 +74,13 @@
       }
     </div>
   </header>
-  <main id="portal-content" class="shell" tabindex="-1">
+}
+<main id="portal-content" [class.shell]="!authRoute()" tabindex="-1">
+  @if (!authRoute()) {
     <makh-foundation-status
       label="Entry locked"
       detail="Synthetic portal evidence only. Identity, broker connectivity, risk authority, order submission, and live mode are not configured."
     />
-    <router-outlet />
-  </main>
-} @else {
+  }
   <router-outlet />
-}
+</main>

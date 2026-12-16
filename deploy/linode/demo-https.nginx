@@ -10,7 +10,7 @@ server {
         return 308 /portal/;
     }
 
-    location ~ ^/auth/local/(register|verify-email|sign-in(/(verify|resend))?|session)$ {
+    location ~ ^/auth/local/(register|verify-email|sign-in(/(verify|resend))?|password-reset(/complete)?|session)$ {
         proxy_pass http://127.0.0.1:18561;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;

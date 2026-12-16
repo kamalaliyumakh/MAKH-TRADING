@@ -62,12 +62,15 @@ internal sealed class LocalJwtAuthenticationHandler(
             || userId == Guid.Empty)
             return AuthenticateResult.Fail("Local access token was not accepted.");
 
-        var active = await (
+        var stamp = await (
             from user in database.Users
             join platformUser in database.PlatformUsers on user.Id equals platformUser.Id
             where user.Id == userId && user.EmailConfirmed && platformUser.DisabledAt == null
-            select user.Id).AnyAsync(Context.RequestAborted);
-        if (!active) return AuthenticateResult.Fail("Local access token was not accepted.");
+            select user.SecurityStamp).SingleOrDefaultAsync(Context.RequestAborted);
+        if (string.IsNullOrEmpty(stamp) || !string.Equals(
+            identity.FindFirst(LocalAccessTokenIssuer.PasswordRevisionClaim)?.Value,
+            LocalAccessTokenIssuer.PasswordRevision(stamp), StringComparison.Ordinal))
+            return AuthenticateResult.Fail("Local access token was not accepted.");
 
         var now = clock.GetUtcNow();
         var accounts = await (

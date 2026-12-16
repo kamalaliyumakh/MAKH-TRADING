@@ -102,6 +102,7 @@ export class App {
         url.startsWith('/register') ||
         url.startsWith('/verify-email') ||
         url.startsWith('/forgot-password') ||
+        url.split(/[?#]/, 1)[0] === '/recover-password' ||
         url.startsWith('/reset-password') ||
         url.startsWith('/two-factor'),
     );

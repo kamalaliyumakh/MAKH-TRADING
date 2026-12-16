@@ -86,7 +86,7 @@ internal sealed class LocalPasswordSignIn(
             return null;
         }
 
-        var token = tokens.Issue(user.Id);
+        var token = tokens.Issue(user.Id, await users.GetSecurityStampAsync(user));
         await transaction.CommitAsync(cancellationToken);
         return token;
     }

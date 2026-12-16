@@ -47,8 +47,10 @@ import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.se
         /></label>
         <button type="submit" [disabled]="busy()">Sign in</button>
       </form>
+      <p class="secondary">
+        <a [routerLink]="hosted ? '/recover-password' : '/forgot-password'">Forgot password?</a>
+      </p>
       @if (!hosted) {
-        <p class="secondary"><a routerLink="/forgot-password">Forgot password?</a></p>
         <p class="secondary">Need an account? <a routerLink="/register">Register for UAT</a></p>
       }
     </article>

@@ -59,6 +59,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<LocalAccountRegistration>();
         services.AddScoped<LocalOtpService>();
         services.AddScoped<LocalEmailVerification>();
+        services.AddScoped<LocalPasswordRecovery>();
         services.AddScoped<LocalPasswordSignIn>();
         services.AddScoped<LocalAccessTokenIssuer>();
         services.AddHttpClient<IdentityMessageDelivery>(client => client.Timeout = TimeSpan.FromSeconds(10))

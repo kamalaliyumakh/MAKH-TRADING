@@ -16,6 +16,13 @@ import { TwoFactorPage } from './auth/two-factor-page';
 export const routes: Routes = [
   { path: 'login', component: LoginPage, title: 'Sign In — MAKH Trading' },
   {
+    path: 'recover-password',
+    canActivate: [hostedOnlyGuard],
+    loadComponent: () =>
+      import('./auth/password-recovery-page').then((page) => page.PasswordRecoveryPage),
+    title: 'Reset Password — MAKH Trading',
+  },
+  {
     path: 'enroll',
     canActivate: [hostedOnlyGuard],
     loadComponent: () =>

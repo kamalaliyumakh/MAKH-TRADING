@@ -7,7 +7,12 @@ namespace MAKH.Api.Identity;
 
 internal sealed class LocalAccessTokenIssuer(IConfiguration configuration, TimeProvider clock)
 {
-    public string Issue(Guid userId)
+    internal const string PasswordRevisionClaim = "makh_password_revision";
+
+    internal static string PasswordRevision(string stamp) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp)));
+
+    public string Issue(Guid userId, string securityStamp)
     {
         if (userId == Guid.Empty) throw new ArgumentException("User ID is required.", nameof(userId));
         var key = Convert.FromBase64String(configuration["LocalIdentity:JwtSigningKey"] ?? string.Empty);
@@ -23,6 +28,7 @@ internal sealed class LocalAccessTokenIssuer(IConfiguration configuration, TimeP
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString("N"),
                 [PlatformClaims.AuthenticationMethod] = new[] { "pwd", "email_otp" },
                 [PlatformClaims.AuthenticationTime] = now.ToUnixTimeSeconds(),
+                [PasswordRevisionClaim] = PasswordRevision(securityStamp),
             },
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,

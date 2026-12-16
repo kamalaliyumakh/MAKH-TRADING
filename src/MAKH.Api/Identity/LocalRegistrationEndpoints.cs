@@ -11,6 +11,7 @@ namespace MAKH.Api.Identity;
 internal static class LocalRegistrationEndpoints
 {
     internal const string Policy = "local-registration";
+    private const string RecoveryPolicy = "local-password-recovery";
 
     public static void AddLocalRegistrationRateLimit(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
@@ -21,6 +22,14 @@ internal static class LocalRegistrationEndpoints
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 12,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
+            options.AddPolicy(RecoveryPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 8,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }));
@@ -106,6 +115,30 @@ internal static class LocalRegistrationEndpoints
             .RequireAuthenticatedUser());
 
         var group = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(Policy);
+        var recoveryGroup = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(RecoveryPolicy);
+        recoveryGroup.MapPost("/password-reset", async (RecoveryRequest input, LocalPasswordRecovery recovery,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var challengeId = Guid.NewGuid();
+            try
+            {
+                challengeId = await recovery.BeginAsync(input.Email, cancellationToken) ?? challengeId;
+            }
+            catch (HttpRequestException)
+            {
+                // Never disclose whether an address belongs to an account.
+            }
+            return Results.Accepted(value: new { challengeId, expiresIn = 300 });
+        });
+        recoveryGroup.MapPost("/password-reset/complete", async (RecoveryCompletion input, LocalPasswordRecovery recovery,
+            HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return await recovery.CompleteAsync(input.ChallengeId, input.Code, input.Password, cancellationToken)
+                ? Results.NoContent()
+                : Results.BadRequest(new { message = "Check the code and password requirements, or start again." });
+        });
         group.MapPost("/sign-in", async (SignInRequest input, LocalPasswordSignIn signIn,
             HttpContext context, CancellationToken cancellationToken) =>
         {
@@ -150,6 +183,8 @@ internal static class LocalRegistrationEndpoints
 
     internal sealed record SignInRequest(string Email, string Password);
     internal sealed record ResendRequest(Guid ChallengeId);
+    internal sealed record RecoveryRequest(string Email);
+    internal sealed record RecoveryCompletion(Guid ChallengeId, string Code, string Password);
     internal sealed record RegisterRequest(string Name, string Email, string Password);
     internal sealed record VerifyRequest(Guid ChallengeId, string Code);
 }

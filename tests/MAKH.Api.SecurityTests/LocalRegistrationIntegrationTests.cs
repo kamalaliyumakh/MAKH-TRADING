@@ -180,6 +180,31 @@ public sealed class LocalRegistrationIntegrationTests
         });
         Assert.Equal(HttpStatusCode.BadRequest, signInReplay.StatusCode);
 
+        const string replacement = "Replaced!Test123";
+        using var recovery = await client.PostAsJsonAsync("/auth/local/password-reset", new { registration.email });
+        Assert.Equal(HttpStatusCode.Accepted, recovery.StatusCode);
+        var recoveryChallenge = (await recovery.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeId").GetGuid();
+        var resetPayload = new { challengeId = recoveryChallenge, code = delivery.Code, password = replacement };
+        using var wrongReset = await client.PostAsJsonAsync("/auth/local/password-reset/complete",
+            resetPayload with { code = delivery.Code == "000000" ? "111111" : "000000" });
+        Assert.Equal(HttpStatusCode.BadRequest, wrongReset.StatusCode);
+        using var reset = await client.PostAsJsonAsync("/auth/local/password-reset/complete", resetPayload);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        using var resetReplay = await client.PostAsJsonAsync("/auth/local/password-reset/complete", resetPayload);
+        Assert.Equal(HttpStatusCode.BadRequest, resetReplay.StatusCode);
+        using var staleRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/local/session");
+        staleRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", jwt);
+        using var stale = await client.SendAsync(staleRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+        await using (var passwordScope = factory.Services.CreateAsyncScope())
+        {
+            var manager = passwordScope.ServiceProvider.GetRequiredService<
+                Microsoft.AspNetCore.Identity.UserManager<MAKH.Infrastructure.Persistence.IdentityAccount.LocalIdentityUser>>();
+            var identity = (await manager.FindByEmailAsync(registration.email))!;
+            Assert.False(await manager.CheckPasswordAsync(identity, registration.password));
+            Assert.True(await manager.CheckPasswordAsync(identity, replacement));
+        }
+
         var intake = new
         {
             name = "Synthetic tester", email = registration.email, country = "NG",

@@ -1,8 +1,8 @@
-import { TestBed } from '@angular/core/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessRequest, RequestAccessService } from './request-access.service';
 
-const validRequest = (overrides: Partial<AccessRequest> = {}): AccessRequest => ({
-  name: 'Local Test User',
+const request: AccessRequest = {
+  name: 'Test Applicant',
   email: 'tester@example.invalid',
   country: 'NG',
   experience: '',
@@ -10,45 +10,30 @@ const validRequest = (overrides: Partial<AccessRequest> = {}): AccessRequest => 
   contactPreference: '',
   consent: true,
   website: '',
-  ...overrides,
-});
+};
 
 describe('RequestAccessService', () => {
-  let service: RequestAccessService;
+  afterEach(() => vi.unstubAllGlobals());
 
-  beforeEach(() => {
-    TestBed.configureTestingModule({});
-    service = TestBed.inject(RequestAccessService);
-  });
-
-  it('deduplicates normalized emails without changing the reference', async () => {
-    const accepted = await service.submit(validRequest());
-    const duplicate = await service.submit(
-      validRequest({ email: '  TESTER@EXAMPLE.INVALID  ', name: 'Another local name' }),
+  it('posts the request and acknowledges only a backend 202', async () => {
+    const fetch = vi.fn().mockResolvedValue({ status: 202 });
+    vi.stubGlobal('fetch', fetch);
+    await expect(new RequestAccessService().submit(request)).resolves.toEqual({
+      state: 'accepted',
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/access-requests',
+      expect.objectContaining({
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify(request),
+      }),
     );
-
-    if (accepted.state === 'unavailable')
-      throw new Error('First request was unexpectedly throttled.');
-    expect(accepted.state).toBe('accepted');
-    expect(duplicate).toEqual({ state: 'duplicate', referenceId: accepted.referenceId });
   });
 
-  it('screens a populated honeypot without consuming the request limit', async () => {
-    const screened = await service.submit(validRequest({ website: 'bot.example' }));
-    const first = await service.submit(validRequest({ email: 'one@example.invalid' }));
-    const second = await service.submit(validRequest({ email: 'two@example.invalid' }));
-    const third = await service.submit(validRequest({ email: 'three@example.invalid' }));
-
-    expect(screened.state).toBe('accepted');
-    expect([first.state, second.state, third.state]).toEqual(['accepted', 'accepted', 'accepted']);
-  });
-
-  it('fails temporarily after three submissions in the local window', async () => {
-    await service.submit(validRequest({ email: 'one@example.invalid' }));
-    await service.submit(validRequest({ email: 'two@example.invalid' }));
-    await service.submit(validRequest({ email: 'three@example.invalid' }));
-
-    await expect(service.submit(validRequest({ email: 'four@example.invalid' }))).resolves.toEqual({
+  it('does not report acceptance from an HTML fallback', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200 }));
+    await expect(new RequestAccessService().submit(request)).resolves.toEqual({
       state: 'unavailable',
       retryAfterSeconds: 60,
     });

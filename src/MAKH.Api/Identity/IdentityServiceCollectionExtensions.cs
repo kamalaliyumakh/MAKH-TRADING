@@ -59,6 +59,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<LocalAccountRegistration>();
         services.AddScoped<LocalOtpService>();
         services.AddScoped<LocalEmailVerification>();
+        services.AddScoped<ProvisionalTradingAccess>();
         services.AddScoped<LocalPasswordRecovery>();
         services.AddScoped<LocalPasswordSignIn>();
         services.AddScoped<LocalAccessTokenIssuer>();
@@ -166,6 +167,14 @@ public static class IdentityServiceCollectionExtensions
             .AddPolicy(AuthorizationPolicies.AdministrationAccess, policy =>
                 policy.RequireAuthenticatedUser()
                     .AddRequirements(new LocalPermissionRequirement(AuthorizationPolicies.AdministrationAccess))
+                    .AddRequirements(freshMfa))
+            .AddPolicy(AuthorizationPolicies.AccessRequestApproval, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new LocalPermissionRequirement(AuthorizationPolicies.AccessRequestApproval))
+                    .AddRequirements(freshMfa))
+            .AddPolicy(AuthorizationPolicies.UserAdministration, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new LocalPermissionRequirement(AuthorizationPolicies.UserAdministration))
                     .AddRequirements(freshMfa))
             .AddPolicy(AuthorizationPolicies.RiskAdministration, policy =>
                 policy.RequireAuthenticatedUser()

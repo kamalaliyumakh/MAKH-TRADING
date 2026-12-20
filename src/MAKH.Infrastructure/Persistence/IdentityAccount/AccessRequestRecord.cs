@@ -5,6 +5,9 @@ public enum AccessRequestStatus
     Pending,
     Approved,
     Declined,
+    AwaitingEmailVerification,
+    VerifiedPendingReview,
+    VerifiedApproved,
 }
 
 public sealed class AccessRequestRecord

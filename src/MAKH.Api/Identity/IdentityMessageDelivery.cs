@@ -4,8 +4,12 @@ namespace MAKH.Api.Identity;
 
 public sealed class IdentityMessageDelivery(HttpClient client, IConfiguration configuration)
 {
-    public async Task SendEmailAsync(
-        string recipient, string subject, string text, CancellationToken cancellationToken = default)
+    public Task SendEmailAsync(
+        string recipient, string subject, string text, CancellationToken cancellationToken = default) =>
+        SendEmailAsync(recipient, subject, text, null, cancellationToken);
+
+    internal async Task SendEmailAsync(
+        string recipient, string subject, string text, Uri? action, CancellationToken cancellationToken)
     {
         var endpoint = Endpoint("Mail:BaseUrl", "send.api.mailtrap.io", "/api/send");
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
@@ -15,7 +19,8 @@ public sealed class IdentityMessageDelivery(HttpClient client, IConfiguration co
             from = new { email = Required("Mail:FromEmail"), name = Required("Mail:FromName") },
             to = new[] { new { email = recipient } },
             subject,
-            text,
+            text = action is null ? text : $"{text}\n\nVerify your request: {action.AbsoluteUri}",
+            html = TradingEmailTemplate.Render(subject, text, action),
         });
         await SendAsync(request, "Mailtrap", cancellationToken);
     }

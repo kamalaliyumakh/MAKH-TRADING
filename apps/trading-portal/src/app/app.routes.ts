@@ -16,6 +16,13 @@ import { TwoFactorPage } from './auth/two-factor-page';
 export const routes: Routes = [
   { path: 'login', component: LoginPage, title: 'Sign In — MAKH Trading' },
   {
+    path: 'access-confirm',
+    canActivate: [hostedOnlyGuard],
+    loadComponent: () =>
+      import('./auth/access-confirm-page').then((page) => page.AccessConfirmPage),
+    title: 'Verify Access Request — MAKH Trading',
+  },
+  {
     path: 'recover-password',
     canActivate: [hostedOnlyGuard],
     loadComponent: () =>
@@ -69,6 +76,13 @@ export const routes: Routes = [
     component: ScannerPage,
     canActivate: [localUatAuthGuard],
     title: 'Candidate Scanner — MAKH Trading',
+  },
+  {
+    path: 'app/watchlist',
+    canActivate: [hostedOnlyGuard, localUatAuthGuard],
+    loadComponent: () =>
+      import('./scanner/personal-watchlist-page').then((page) => page.PersonalWatchlistPage),
+    title: 'My Watchlist — MAKH Trading',
   },
   {
     path: 'app/trading',

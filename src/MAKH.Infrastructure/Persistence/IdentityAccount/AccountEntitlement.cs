@@ -5,6 +5,7 @@ public enum AccountAccess
     View,
     Trade,
     ManageRisk,
+    ManageWatchlist,
 }
 
 public sealed class AccountEntitlement

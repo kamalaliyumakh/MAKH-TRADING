@@ -17,6 +17,7 @@ interface RequestRow {
   readonly intendedUse: string;
   readonly submittedAt: string;
   readonly reviewedAt: string | null;
+  readonly emailVerified?: boolean;
   readonly approvalNoticePending: boolean;
   readonly approvalNoticeAttempts: number;
   readonly approvalNoticeSentAt: string | null;
@@ -64,6 +65,9 @@ export const accessRequestReviewGuard: CanActivateFn = () => {
         <article>
           <h2>{{ row.name }}</h2>
           <p>{{ row.email }} · {{ row.country }} · {{ purposeLabel(row.intendedUse) }}</p>
+          @if (row.emailVerified) {
+            <p>Email verified · Read-only access</p>
+          }
           <p>Submitted {{ row.submittedAt | date: 'medium' : 'UTC' }} UTC</p>
           @if (row.reviewedAt) {
             <p>Reviewed {{ row.reviewedAt | date: 'medium' : 'UTC' }} UTC</p>

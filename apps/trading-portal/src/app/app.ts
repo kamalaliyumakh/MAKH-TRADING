@@ -30,6 +30,7 @@ export class App {
       links: [
         { label: 'Dashboard', path: '/app', icon: '◫' },
         { label: 'Scanner', path: '/app/scanner', icon: '⌁' },
+        ...(this.trading ? [{ label: 'My watchlist', path: '/app/watchlist', icon: '☆' }] : []),
       ],
     },
     {
@@ -99,6 +100,7 @@ export class App {
     this.authRoute.set(
       url.startsWith('/login') ||
         url.split(/[?#]/, 1)[0] === '/enroll' ||
+        url.split(/[?#]/, 1)[0] === '/access-confirm' ||
         url.startsWith('/register') ||
         url.startsWith('/verify-email') ||
         url.startsWith('/forgot-password') ||

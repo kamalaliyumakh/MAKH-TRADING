@@ -11,12 +11,21 @@ namespace MAKH.Api.Identity;
 internal static class LocalRegistrationEndpoints
 {
     internal const string Policy = "local-registration";
+    internal const string WatchlistPolicy = "paper-watchlist";
     private const string RecoveryPolicy = "local-password-recovery";
 
     public static void AddLocalRegistrationRateLimit(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy(WatchlistPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst(PlatformClaims.Subject)?.Value ?? "unsigned",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
             options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
@@ -40,16 +49,21 @@ internal static class LocalRegistrationEndpoints
         MapSignIn(app);
         var testerEmail = app.Configuration["LocalIdentity:TesterRegistrationEmail"]?.Trim();
         var testerOnly = !string.IsNullOrWhiteSpace(testerEmail);
-        if (!testerOnly && !app.Configuration.GetValue<bool>("LocalIdentity:RegistrationEnabled")) return;
+        var autoAccess = app.Configuration.GetValue<bool>("AccessRequests:Enabled")
+            && app.Configuration.GetValue<bool>("AccessRequests:AutoReadOnlyEnabled");
+        var openRegistration = app.Configuration.GetValue<bool>("LocalIdentity:RegistrationEnabled");
+        if (!testerOnly && !autoAccess && !openRegistration) return;
 
         var group = app.MapGroup("/auth/local").AllowAnonymous().RequireRateLimiting(Policy);
         group.MapPost("/register", async (RegisterRequest input, LocalAccountRegistration registration,
-            UserManager<LocalIdentityUser> users, LocalEmailVerification verification,
+            UserManager<LocalIdentityUser> users, LocalEmailVerification verification, ProvisionalTradingAccess provisional,
             HttpContext context, CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             var email = input.Email?.Trim() ?? string.Empty;
-            if (testerOnly && !string.Equals(email, testerEmail, StringComparison.OrdinalIgnoreCase))
+            var verifiedRequest = autoAccess && await provisional.CanEnrollAsync(email.ToUpperInvariant(), cancellationToken);
+            if (!verifiedRequest && (testerOnly || !openRegistration)
+                && !string.Equals(email, testerEmail, StringComparison.OrdinalIgnoreCase))
             {
                 return Results.Accepted(value: new
                 {
@@ -65,7 +79,7 @@ internal static class LocalRegistrationEndpoints
 
             var challengeId = Guid.NewGuid();
             if (await users.FindByEmailAsync(email) is { } user
-                && (result.Succeeded || (testerOnly && !user.EmailConfirmed
+                && (result.Succeeded || ((testerOnly || verifiedRequest) && !user.EmailConfirmed
                     && await users.CheckPasswordAsync(user, input.Password))))
             {
                 try

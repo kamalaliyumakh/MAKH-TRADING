@@ -9,7 +9,7 @@ internal sealed partial class AccessApprovalNoticeDispatcher(
     ILogger<AccessApprovalNoticeDispatcher> logger)
     : BackgroundService
 {
-    private const int MaxAttempts = 5;
+    internal const int MaxAttempts = 5;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -37,13 +37,16 @@ internal sealed partial class AccessApprovalNoticeDispatcher(
         var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = clock.GetUtcNow();
+        var autoAccess = configuration.GetValue<bool>("AccessRequests:AutoReadOnlyEnabled");
         var rows = await db.AccessRequests.FromSql($"""
             SELECT * FROM iam.access_requests
-            WHERE "Status" = {(int)AccessRequestStatus.Approved}
+            WHERE ("Status" = {(int)AccessRequestStatus.Approved}
+               OR ({autoAccess} AND "Status" IN ({(int)AccessRequestStatus.AwaitingEmailVerification},
+                  {(int)AccessRequestStatus.VerifiedPendingReview}, {(int)AccessRequestStatus.VerifiedApproved})))
               AND "ApprovalNoticePending" AND "ApprovalNoticeSentAt" IS NULL
               AND "ApprovalNoticeAttempts" < {MaxAttempts}
               AND ("ApprovalNoticeRetryAt" IS NULL OR "ApprovalNoticeRetryAt" <= {now})
-            ORDER BY "ReviewedAt", "Id"
+            ORDER BY COALESCE("ApprovalNoticeRetryAt", "ReviewedAt", "SubmittedAt"), "Id"
             LIMIT 1 FOR UPDATE SKIP LOCKED
             """).ToListAsync(cancellationToken);
         var request = rows.SingleOrDefault();
@@ -53,9 +56,25 @@ internal sealed partial class AccessApprovalNoticeDispatcher(
         var mail = scope.ServiceProvider.GetRequiredService<IdentityMessageDelivery>();
         try
         {
-            await mail.SendEmailAsync(request.Email, "MAKH Trading access request approved",
-                "Your request for MAKH Trading platform access has been approved. This approval does not enable trading or create a brokerage account.",
-                cancellationToken);
+            if (request.Status == AccessRequestStatus.AwaitingEmailVerification)
+            {
+                var provisional = scope.ServiceProvider.GetRequiredService<ProvisionalTradingAccess>();
+                await mail.SendEmailAsync(request.Email, "MAKH Trading request received",
+                    "We received your access request. Verify this email within 24 hours to unlock read-only paper access. No orders or live trading are enabled.",
+                    provisional.VerificationLink(request.Id), cancellationToken);
+            }
+            else if (request.Status == AccessRequestStatus.VerifiedPendingReview)
+            {
+                await mail.SendEmailAsync(request.Email, "MAKH Trading access granted — account under review",
+                    "Your email is verified and your request is awaiting admin review. Your access is read-only. If you are new, finish Account Setup at https://makhtradindemo.makh.ng/portal/enroll first. No orders or live trading are enabled.",
+                    cancellationToken);
+            }
+            else
+            {
+                await mail.SendEmailAsync(request.Email, "MAKH Trading access request approved",
+                    "Your request for MAKH Trading platform access has been approved. This approval does not enable trading or create a brokerage account.",
+                    cancellationToken);
+            }
             request.ApprovalNoticeSentAt = clock.GetUtcNow();
             request.ApprovalNoticeRetryAt = null;
             db.Entry(request).Property(row => row.ApprovalNoticePending).CurrentValue = false;

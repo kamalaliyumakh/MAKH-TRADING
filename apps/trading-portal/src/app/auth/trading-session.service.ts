@@ -12,6 +12,9 @@ export const HOSTED_TRADING_AUTH = new InjectionToken<boolean>('Hosted Trading a
 
 const readApi =
   /^\/api\/v1\/(?:session|dashboard|journal|scanner\/(?:snapshot|runs\/[a-f0-9-]{36})|symbols\/[^/?]+\/workspace|(?:trading|risk)\/accounts\/[a-f0-9-]{36}\/overview)$/i;
+const watchlistApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/watchlist$/i;
+const watchlistSymbolApi =
+  /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/watchlist\/[a-z0-9.-]{1,12}$/i;
 
 @Injectable({ providedIn: 'root' })
 export class TradingSessionService {
@@ -95,8 +98,10 @@ export class TradingSessionService {
 }
 
 export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
-  if (request.method !== 'GET' || !readApi.test(request.url) || !inject(HOSTED_TRADING_AUTH))
-    return next(request);
+  const allowed =
+    (request.method === 'GET' && (readApi.test(request.url) || watchlistApi.test(request.url))) ||
+    (['PUT', 'DELETE'].includes(request.method) && watchlistSymbolApi.test(request.url));
+  if (!allowed || !inject(HOSTED_TRADING_AUTH)) return next(request);
   const token = inject(TradingSessionService).token;
   return next(
     token ? request.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : request,

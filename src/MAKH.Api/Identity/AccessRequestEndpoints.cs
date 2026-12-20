@@ -15,6 +15,13 @@ internal static class AccessRequestEndpoints
 
         app.MapPost("/api/v1/access-requests", SubmitAsync).AllowAnonymous()
             .RequireRateLimiting(LocalRegistrationEndpoints.Policy);
+        if (app.Configuration.GetValue<bool>("AccessRequests:AutoReadOnlyEnabled"))
+            app.MapPost("/api/v1/access-requests/verify", async (Verification input, ProvisionalTradingAccess access,
+                HttpContext context, CancellationToken ct) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return await access.VerifyAsync(input.Ticket, ct) ? Results.NoContent() : Results.BadRequest();
+            }).AllowAnonymous().RequireRateLimiting(LocalRegistrationEndpoints.Policy);
         var review = app.MapGroup("/api/v1/administration/access-requests")
             .RequireAuthorization(AuthorizationPolicies.AdministrationAccess);
         review.MapGet("/permission", (HttpContext context) =>
@@ -23,13 +30,17 @@ internal static class AccessRequestEndpoints
             return Results.NoContent();
         });
         review.MapGet("/", ListAsync);
-        review.MapPost("/{id:guid}/decision", DecideAsync);
+        review.MapPost("/{id:guid}/decision", DecideAsync)
+            .RequireAuthorization(AuthorizationPolicies.AccessRequestApproval);
     }
 
-    private static async Task<IResult> SubmitAsync(Submission input, PlatformDbContext database,
+    private static async Task<IResult> SubmitAsync(Submission input, PlatformDbContext database, IConfiguration configuration,
         TimeProvider clock, HttpContext context, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
+        var autoAccess = configuration.GetValue<bool>("AccessRequests:AutoReadOnlyEnabled");
+        if (autoAccess && !configuration.GetValue<bool>("AccessRequests:ApprovalDeliveryEnabled"))
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!string.IsNullOrWhiteSpace(input.Website)) return Results.Accepted();
         var name = input.Name?.Trim();
         var email = input.Email?.Trim();
@@ -49,6 +60,8 @@ internal static class AccessRequestEndpoints
             Id = Guid.NewGuid(), Name = name, Email = email, NormalizedEmail = email.ToUpperInvariant(),
             Country = country, IntendedUse = input.IntendedUse, Experience = input.Experience,
             ContactPreference = input.ContactPreference, SubmittedAt = clock.GetUtcNow(),
+            Status = autoAccess ? AccessRequestStatus.AwaitingEmailVerification : AccessRequestStatus.Pending,
+            ApprovalNoticePending = autoAccess,
         });
         try
         {
@@ -68,10 +81,15 @@ internal static class AccessRequestEndpoints
         context.Response.Headers.CacheControl = "no-store";
         var state = status ?? AccessRequestStatus.Pending;
         if (!Enum.IsDefined(state) || offset is < 0 or > 10_000) return Results.BadRequest();
-        var rows = await database.AccessRequests.AsNoTracking().Where(row => row.Status == state)
+        var rows = await database.AccessRequests.AsNoTracking().Where(row => row.Status == state
+                || (state == AccessRequestStatus.Pending && row.Status == AccessRequestStatus.VerifiedPendingReview
+                    && (row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))
+                || (state == AccessRequestStatus.Approved && row.Status == AccessRequestStatus.VerifiedApproved))
             .OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id).Skip(offset ?? 0).Take(50)
             .Select(row => new { row.Id, row.Name, row.Email, row.Country, row.IntendedUse,
-                row.Experience, row.ContactPreference, row.SubmittedAt, Status = row.Status.ToString(),
+                row.Experience, row.ContactPreference, row.SubmittedAt, Status = state.ToString(),
+                EmailVerified = row.Status == AccessRequestStatus.VerifiedPendingReview
+                    || row.Status == AccessRequestStatus.VerifiedApproved,
                 row.ReviewedAt, row.ReviewedBy, row.ApprovalNoticePending,
                 row.ApprovalNoticeAttempts, row.ApprovalNoticeSentAt })
             .ToListAsync(cancellationToken);
@@ -90,16 +108,37 @@ internal static class AccessRequestEndpoints
         var approved = input.Status == "Approved";
         var status = approved ? AccessRequestStatus.Approved : AccessRequestStatus.Declined;
         var reviewedAt = clock.GetUtcNow();
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         var changed = await database.AccessRequests
-            .Where(row => row.Id == id && row.Status == AccessRequestStatus.Pending)
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, status)
+            .Where(row => row.Id == id && (row.Status == AccessRequestStatus.Pending
+                || (row.Status == AccessRequestStatus.VerifiedPendingReview
+                    && (row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))))
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, row =>
+                    approved && row.Status == AccessRequestStatus.VerifiedPendingReview
+                        ? AccessRequestStatus.VerifiedApproved : status)
                 .SetProperty(row => row.ReviewedAt, reviewedAt)
                 .SetProperty(row => row.ReviewedBy, reviewer)
-                .SetProperty(row => row.ApprovalNoticePending, approved), cancellationToken);
-        return changed == 1 ? Results.NoContent() : Results.Conflict();
+                .SetProperty(row => row.ApprovalNoticePending, approved)
+                .SetProperty(row => row.ApprovalNoticeAttempts, 0)
+                .SetProperty(row => row.ApprovalNoticeSentAt, (DateTimeOffset?)null)
+                .SetProperty(row => row.ApprovalNoticeRetryAt, (DateTimeOffset?)null), cancellationToken);
+        if (changed != 1) return Results.Conflict();
+        if (!approved)
+        {
+            var account = await database.TradingAccounts.SingleOrDefaultAsync(
+                row => row.Id == id && row.Provider == ProvisionalTradingAccess.Provider, cancellationToken);
+            if (account is not null)
+            {
+                account.ChangeStatus(TradingAccountStatus.Suspended);
+                await database.SaveChangesAsync(cancellationToken);
+            }
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.NoContent();
     }
 
     internal sealed record Submission(string? Name, string? Email, string? Country, string? IntendedUse,
         string? Experience, string? ContactPreference, bool Consent, string? Website);
     internal sealed record Decision(string Status);
+    internal sealed record Verification(string? Ticket);
 }

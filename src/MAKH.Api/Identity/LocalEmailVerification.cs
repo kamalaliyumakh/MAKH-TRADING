@@ -9,7 +9,9 @@ internal sealed class LocalEmailVerification(
     PlatformDbContext database,
     UserManager<LocalIdentityUser> users,
     LocalOtpService otp,
-    IdentityMessageDelivery delivery)
+    IdentityMessageDelivery delivery,
+    ProvisionalTradingAccess provisional,
+    IConfiguration configuration)
 {
     public async Task<Guid?> SendAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -41,6 +43,10 @@ internal sealed class LocalEmailVerification(
         var confirmationToken = await users.GenerateEmailConfirmationTokenAsync(user);
         var result = await users.ConfirmEmailAsync(user, confirmationToken);
         if (!result.Succeeded) return false;
+        if (configuration.GetValue<bool>("AccessRequests:Enabled")
+            && configuration.GetValue<bool>("AccessRequests:AutoReadOnlyEnabled")
+            && user.NormalizedEmail is { } normalized)
+            await provisional.GrantIfEligibleAsync(user.Id, normalized, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return true;

@@ -3,7 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { RouterLink } from '@angular/router';
 import { RequestAccessService } from './request-access.service';
 
-type SubmitState = 'ready' | 'submitting' | 'accepted' | 'duplicate' | 'unavailable';
+type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
 
 @Component({
   selector: 'makh-request-access-page',
@@ -11,7 +11,7 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'duplicate' | 'unavaila
   template: `
     <article class="public-page request-page">
       <header class="page-hero">
-        <p class="page-eyebrow">Expression of interest · local preview</p>
+        <p class="page-eyebrow">Read-only access request</p>
         <h1>Request access to MAKH</h1>
         <p class="page-lede">
           Tell us how to contact you and your general intended use. A request does not create a
@@ -19,15 +19,13 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'duplicate' | 'unavaila
         </p>
       </header>
 
-      @if (state() === 'accepted' || state() === 'duplicate') {
+      @if (state() === 'accepted') {
         <section #resultPanel class="result-panel" role="status" tabindex="-1">
-          <p class="page-eyebrow">
-            Preview only — not submitted
-          </p>
-          <h2>Access requests are not open yet.</h2>
+          <p class="page-eyebrow">Access request submitted</p>
+          <h2>Check your email to continue</h2>
           <p>
-            This preview did not transmit or email your details. Production storage, retention,
-            notifications, and response timing remain disabled until approved.
+            If your request is eligible, we’ll email a verification link. Verify your inbox to
+            unlock read-only paper access while an administrator reviews your request.
           </p>
           <p>We will never ask for your broker password by email.</p>
           <div class="page-actions"><a routerLink="/">Return home</a></div>
@@ -41,8 +39,7 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'duplicate' | 'unavaila
               account balances, or confidential trading instructions.
             </p>
             <p class="preview-note">
-              Local preview: submissions stay in this browser session. External delivery is
-              disabled.
+              We’ll use your email to verify your request and send access updates.
             </p>
           </div>
 
@@ -190,7 +187,6 @@ export class RequestAccessPage {
   private readonly errorSummary = viewChild<ElementRef<HTMLElement>>('errorSummary');
   private readonly resultPanel = viewChild<ElementRef<HTMLElement>>('resultPanel');
   protected readonly state = signal<SubmitState>('ready');
-  protected readonly referenceId = signal('');
   protected readonly retryAfterSeconds = signal(0);
   protected readonly showErrors = signal(false);
 
@@ -234,7 +230,6 @@ export class RequestAccessPage {
       this.state.set('unavailable');
       return;
     }
-    this.referenceId.set(result.referenceId);
     this.state.set(result.state);
     setTimeout(() => this.resultPanel()?.nativeElement.focus());
   }

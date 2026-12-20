@@ -28,16 +28,27 @@ public sealed class IdentityMessageDeliveryTests
         Assert.Equal("https://send.api.mailtrap.io/api/send", handler.Url);
         Assert.Equal("fixture-mail-token", handler.MailToken);
         Assert.Equal("Code: 012345", handler.Body.GetProperty("text").GetString());
+        var html = handler.Body.GetProperty("html").GetString();
+        Assert.Contains("https://makhtradindemo.makh.ng/portal/makh-trading-logo.png", html);
+        Assert.Contains("alt=\"MAKH Trading\"", html);
+        Assert.Contains(">012345</strong>", html);
 
         await delivery.SendSmsAsync("2340000000000", "Code: 012345", TestContextToken());
         Assert.Equal("https://api.ng.termii.com/api/sms/send", handler.Url);
         Assert.Null(handler.MailToken);
         Assert.Equal("fixture-sms-key", handler.Body.GetProperty("api_key").GetString());
 
+        await delivery.SendEmailAsync("recipient@example.test", "<script>alert(1)</script>",
+            "Hello <img src=x>\nNext line", TestContextToken());
+        var escaped = handler.Body.GetProperty("html").GetString();
+        Assert.DoesNotContain("<script>", escaped);
+        Assert.DoesNotContain("<img src=x>", escaped);
+        Assert.Contains("&lt;img src=x&gt;<br>Next line", escaped);
+
         settings["Mail:BaseUrl"] = "https://example.test";
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             delivery.SendEmailAsync("recipient@example.test", "Verification", "Code: 012345", TestContextToken()));
-        Assert.Equal(2, handler.RequestCount);
+        Assert.Equal(3, handler.RequestCount);
     }
 
     private static CancellationToken TestContextToken() => CancellationToken.None;

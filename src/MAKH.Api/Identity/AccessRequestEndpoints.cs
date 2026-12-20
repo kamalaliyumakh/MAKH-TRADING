@@ -76,14 +76,16 @@ internal static class AccessRequestEndpoints
     }
 
     private static async Task<IResult> ListAsync(AccessRequestStatus? status, int? offset,
-        PlatformDbContext database, HttpContext context, CancellationToken cancellationToken)
+        PlatformDbContext database, IConfiguration configuration, HttpContext context, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
         var state = status ?? AccessRequestStatus.Pending;
+        var timed = configuration.GetValue<bool>("AccessRequests:TimedApprovalEnabled");
         if (!Enum.IsDefined(state) || offset is < 0 or > 10_000) return Results.BadRequest();
-        var rows = await database.AccessRequests.AsNoTracking().Where(row => row.Status == state
+        var rows = await database.AccessRequests.AsNoTracking().Where(row => (row.Status == state
+                    && (!timed || state != AccessRequestStatus.Pending))
                 || (state == AccessRequestStatus.Pending && row.Status == AccessRequestStatus.VerifiedPendingReview
-                    && (row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))
+                    && (timed || row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))
                 || (state == AccessRequestStatus.Approved && row.Status == AccessRequestStatus.VerifiedApproved))
             .OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id).Skip(offset ?? 0).Take(50)
             .Select(row => new { row.Id, row.Name, row.Email, row.Country, row.IntendedUse,
@@ -97,7 +99,8 @@ internal static class AccessRequestEndpoints
     }
 
     private static async Task<IResult> DecideAsync(Guid id, Decision input, PlatformDbContext database,
-        TimeProvider clock, IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
+        TimeProvider clock, IConfiguration configuration, ProvisionalTradingAccess access,
+        IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
@@ -106,13 +109,25 @@ internal static class AccessRequestEndpoints
         if (input.Status is not ("Approved" or "Declined")) return Results.BadRequest();
 
         var approved = input.Status == "Approved";
+        var timed = configuration.GetValue<bool>("AccessRequests:TimedApprovalEnabled");
         var status = approved ? AccessRequestStatus.Approved : AccessRequestStatus.Declined;
         var reviewedAt = clock.GetUtcNow();
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        LocalIdentityUser? existingUser = null;
+        if (timed && approved)
+        {
+            var candidate = await database.AccessRequests.AsNoTracking().SingleOrDefaultAsync(
+                row => row.Id == id && row.Status == AccessRequestStatus.VerifiedPendingReview, cancellationToken);
+            if (candidate is null) return Results.Conflict();
+            existingUser = await database.Users.AsNoTracking().SingleOrDefaultAsync(
+                row => row.NormalizedEmail == candidate.NormalizedEmail, cancellationToken);
+            if (await access.FailureReasonAsync(candidate, existingUser, reviewedAt, cancellationToken) is { } failure)
+                return Results.Conflict(new { message = failure });
+        }
         var changed = await database.AccessRequests
             .Where(row => row.Id == id && (row.Status == AccessRequestStatus.Pending
                 || (row.Status == AccessRequestStatus.VerifiedPendingReview
-                    && (row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))))
+                    && (timed || row.ApprovalNoticeSentAt != null || row.ApprovalNoticeAttempts >= AccessApprovalNoticeDispatcher.MaxAttempts))))
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, row =>
                     approved && row.Status == AccessRequestStatus.VerifiedPendingReview
                         ? AccessRequestStatus.VerifiedApproved : status)
@@ -123,6 +138,8 @@ internal static class AccessRequestEndpoints
                 .SetProperty(row => row.ApprovalNoticeSentAt, (DateTimeOffset?)null)
                 .SetProperty(row => row.ApprovalNoticeRetryAt, (DateTimeOffset?)null), cancellationToken);
         if (changed != 1) return Results.Conflict();
+        if (timed && approved && existingUser is { EmailConfirmed: true, NormalizedEmail: { } email })
+            await access.GrantIfEligibleAsync(existingUser.Id, email, cancellationToken);
         if (!approved)
         {
             var account = await database.TradingAccounts.SingleOrDefaultAsync(

@@ -34,6 +34,8 @@ public sealed class LocalRegistrationIntegrationTests
                     ["LocalIdentity:RegistrationEnabled"] = "true",
                     ["LocalIdentity:SignInEnabled"] = "true",
                     ["PaperWorkspace:WatchlistsEnabled"] = "true",
+                    ["PaperWorkspace:ControlsEnabled"] = "true",
+                    ["AccessRequests:UserChangesEnabled"] = "true",
                     ["AccessRequests:Enabled"] = "true",
                     ["LocalIdentity:JwtSigningKey"] = Convert.ToBase64String(signingKey),
                     ["LocalIdentity:JwtIssuer"] = "https://trading.example.test",
@@ -154,6 +156,36 @@ public sealed class LocalRegistrationIntegrationTests
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
             using var empty = await SendBearerAsync(client, HttpMethod.Get, watchlistPath, jwt);
             Assert.Empty((await empty.Content.ReadFromJsonAsync<string[]>())!);
+            var paperPath = $"/api/v1/paper/accounts/{accountId}";
+            var orderId = Guid.NewGuid();
+            var orderInput = new { id = orderId, symbol = "SYNB", side = "Buy", quantity = 10, limitPrice = 5m };
+            using var noTrade = await SendBearerAsync(client, HttpMethod.Post, paperPath + "/simulated-orders", jwt, orderInput);
+            Assert.Equal(HttpStatusCode.Forbidden, noTrade.StatusCode);
+            foreach (var capability in new[] {
+                MAKH.Infrastructure.Persistence.IdentityAccount.AccountAccess.Trade,
+                MAKH.Infrastructure.Persistence.IdentityAccount.AccountAccess.ManageRisk })
+                accounts.AccountEntitlements.Add(new MAKH.Infrastructure.Persistence.IdentityAccount.AccountEntitlement(
+                    Guid.NewGuid(), userId, accountId, capability, now));
+            await accounts.SaveChangesAsync();
+            using var rules = await SendBearerAsync(client, HttpMethod.Put, paperPath + "/risk-rules", jwt,
+                new { maxQuantity = 10, maxOrderNotional = 60, maxOpenNotional = 100, maxOpenOrders = 2 });
+            Assert.Equal(HttpStatusCode.OK, rules.StatusCode);
+            using var blockedByRisk = await SendBearerAsync(client, HttpMethod.Post, paperPath + "/simulated-orders",
+                jwt, orderInput with { quantity = 11 });
+            Assert.Equal(HttpStatusCode.Conflict, blockedByRisk.StatusCode);
+            using var placed = await SendBearerAsync(client, HttpMethod.Post, paperPath + "/simulated-orders", jwt, orderInput);
+            Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
+            using var repeated = await SendBearerAsync(client, HttpMethod.Post, paperPath + "/simulated-orders", jwt, orderInput);
+            Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+            using var crossCancel = await SendBearerAsync(client, HttpMethod.Post,
+                $"/api/v1/paper/accounts/{Guid.NewGuid()}/simulated-orders/{orderId}/cancel", jwt);
+            Assert.Equal(HttpStatusCode.Forbidden, crossCancel.StatusCode);
+            using var canceled = await SendBearerAsync(client, HttpMethod.Post, $"{paperPath}/simulated-orders/{orderId}/cancel", jwt);
+            Assert.Equal(HttpStatusCode.NoContent, canceled.StatusCode);
+            using var orderList = await SendBearerAsync(client, HttpMethod.Get, paperPath + "/simulated-orders", jwt);
+            Assert.Equal(HttpStatusCode.OK, orderList.StatusCode);
+            var savedOrder = Assert.Single((await orderList.Content.ReadFromJsonAsync<JsonElement[]>())!);
+            Assert.Equal(JsonValueKind.String, savedOrder.GetProperty("canceledAt").ValueKind);
             foreach (var module in new[] { "trading", "risk" })
             {
                 foreach (var (requestedId, expected) in new[]
@@ -326,18 +358,120 @@ public sealed class LocalRegistrationIntegrationTests
         Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.AccountAccess.View, grant.Permission);
         Assert.False(grant.AllowsLiveTrading);
         Assert.False(await database.UserRoles.AnyAsync(row => row.UserId == grant.UserId));
+        var generalCsrf = await generalAdmin.GetFromJsonAsync<JsonElement>("/auth/csrf");
+        generalAdmin.DefaultRequestHeaders.Add("X-CSRF-TOKEN", generalCsrf.GetProperty("token").GetString());
+        var profilePath = $"/api/v1/administration/users/{grant.UserId}/paper-profile";
+        using var noOwnerRequest = await generalAdmin.PutAsJsonAsync(profilePath, new { accountType = "paper" });
+        Assert.Equal(HttpStatusCode.Forbidden, noOwnerRequest.StatusCode);
+        using var applicantSignIn = await applicant.PostAsJsonAsync("/auth/local/sign-in", registration with { email = newEmail });
+        var applicantChallenge = (await applicantSignIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeId").GetGuid();
+        using var applicantVerification = await applicant.PostAsJsonAsync("/auth/local/sign-in/verify", new
+        { challengeId = applicantChallenge, code = delivery.Code });
+        var applicantJwt = (await applicantVerification.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+        using var change = await SendBearerAsync(applicant, HttpMethod.Post, "/api/v1/account/change-requests",
+            applicantJwt, new { accountType = "paper" });
+        Assert.Equal(HttpStatusCode.Accepted, change.StatusCode);
+        var requestedChangeId = await database.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM iam.requested_user_changes WHERE user_id = {grant.UserId}
+            """).SingleAsync();
+        using var differentChange = await generalAdmin.PutAsJsonAsync(profilePath,
+            new { accountType = "risk", requestId = requestedChangeId });
+        Assert.Equal(HttpStatusCode.Forbidden, differentChange.StatusCode);
+        using var matchingChange = await generalAdmin.PutAsJsonAsync(profilePath,
+            new { accountType = "paper", requestId = requestedChangeId });
+        Assert.Equal(HttpStatusCode.NoContent, matchingChange.StatusCode);
+        using var replayedChange = await generalAdmin.PutAsJsonAsync(profilePath,
+            new { accountType = "paper", requestId = requestedChangeId });
+        Assert.Equal(HttpStatusCode.Forbidden, replayedChange.StatusCode);
         using var decline = await reviewer.PostAsJsonAsync(
             $"/api/v1/administration/access-requests/{pending.Id}/decision", new { status = "Declined" });
         Assert.Equal(HttpStatusCode.NoContent, decline.StatusCode);
         var provisionalAccount = await database.TradingAccounts.AsNoTracking().SingleAsync(row => row.Id == pending.Id);
         Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.TradingAccountStatus.Suspended, provisionalAccount.Status);
+
+        // Exercise the real worker without waiting five minutes of wall-clock time.
+        var adminRole = Guid.NewGuid();
+        database.Roles.Add(new Microsoft.AspNetCore.Identity.IdentityRole<Guid>("Test Alerts Admin")
+            { Id = adminRole, NormalizedName = "TEST ALERTS ADMIN" });
+        database.RoleClaims.Add(new Microsoft.AspNetCore.Identity.IdentityRoleClaim<Guid>
+        {
+            RoleId = adminRole, ClaimType = PlatformClaims.Permission, ClaimValue = AuthorizationPolicies.AdministrationAccess,
+        });
+        database.UserRoles.AddRange(
+            new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { RoleId = adminRole, UserId = userId },
+            new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { RoleId = adminRole, UserId = grant.UserId });
+        var eligible = Guid.NewGuid();
+        var failed = Guid.NewGuid();
+        var scheduleNow = DateTimeOffset.UtcNow;
+        foreach (var (id, intendedUse) in new[] { (eligible, "paper"), (failed, "research") })
+        {
+            var address = $"{id:N}@example.test";
+            database.AccessRequests.Add(new MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestRecord
+            {
+                Id = id, Email = address, NormalizedEmail = address.ToUpperInvariant(), Country = "NG",
+                Name = "Synthetic timed applicant", IntendedUse = intendedUse, SubmittedAt = scheduleNow,
+                Status = MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.AwaitingAutomaticDecision,
+            });
+        }
+        await database.SaveChangesAsync();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO iam.access_decision_schedule(request_id, due_at)
+            VALUES ({eligible}, {scheduleNow.AddMinutes(5)}), ({failed}, {scheduleNow.AddMinutes(5)})
+            """);
+
+        await using var timedFactory = autoFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["AccessRequests:TimedApprovalEnabled"] = "true",
+                    ["PaperWorkspace:WatchlistsEnabled"] = "false",
+                })));
+        using var timedApplicant = timedFactory.CreateClient();
+        await Task.Delay(TimeSpan.FromSeconds(11));
+        var notYetDue = await database.AccessRequests.AsNoTracking().SingleAsync(row => row.Id == eligible);
+        Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.AwaitingAutomaticDecision, notYetDue.Status);
+        await database.Database.ExecuteSqlAsync($"""
+            UPDATE iam.access_decision_schedule SET due_at = {scheduleNow.AddSeconds(-1)}
+            WHERE request_id IN ({eligible}, {failed})
+            """);
+        await WaitUntilAsync(async () => delivery.AdminRecipients.Count >= 2
+            && await database.AccessRequests.AnyAsync(row => row.Id == eligible
+                && row.Status == MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.VerifiedApproved));
+        Assert.Contains(registration.email, delivery.AdminRecipients);
+        Assert.Contains(newEmail, delivery.AdminRecipients);
+        var approvedTimed = await database.AccessRequests.AsNoTracking().SingleAsync(row => row.Id == eligible);
+        var failedTimed = await database.AccessRequests.AsNoTracking().SingleAsync(row => row.Id == failed);
+        Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.VerifiedApproved, approvedTimed.Status);
+        Assert.Equal(MAKH.Infrastructure.Persistence.IdentityAccount.AccessRequestStatus.VerifiedPendingReview, failedTimed.Status);
+        DateTimeOffset? nextAlert = null;
+        for (var attempt = 0; attempt < 10 && nextAlert is null; attempt++)
+        {
+            nextAlert = await database.Database.SqlQuery<DateTimeOffset?>($"""
+            SELECT next_alert_at AS "Value" FROM iam.access_decision_schedule WHERE request_id = {failed}
+            """).SingleAsync();
+            if (nextAlert is null || nextAlert <= DateTimeOffset.UtcNow)
+            {
+                nextAlert = null;
+                await Task.Delay(100);
+            }
+        }
+        Assert.NotNull(nextAlert);
+        Assert.InRange(nextAlert.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1));
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        for (var attempt = 0; attempt < 35 && !await condition(); attempt++)
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        Assert.True(await condition());
     }
 
     private static async Task<HttpResponseMessage> SendBearerAsync(HttpClient client, HttpMethod method,
-        string path, string token)
+        string path, string token, object? body = null)
     {
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = JsonContent.Create(body);
         return await client.SendAsync(request);
     }
 
@@ -389,6 +523,7 @@ public sealed class LocalRegistrationIntegrationTests
         public int Count { get; private set; }
         public string Text { get; private set; } = string.Empty;
         public string Subject { get; private set; } = string.Empty;
+        public System.Collections.Concurrent.ConcurrentQueue<string> AdminRecipients { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -397,6 +532,8 @@ public sealed class LocalRegistrationIntegrationTests
             var text = body.GetProperty("text").GetString()!;
             Text = text;
             Subject = body.GetProperty("subject").GetString()!;
+            if (Subject == "MAKH Trading access request needs review")
+                AdminRecipients.Enqueue(body.GetProperty("to")[0].GetProperty("email").GetString()!);
             Code = System.Text.RegularExpressions.Regex.Match(text, @"\b[0-9]{6}\b").Value;
             Count++;
             return new HttpResponseMessage(HttpStatusCode.Accepted);

@@ -78,8 +78,9 @@ internal static class PersonalWatchlistEndpoints
         });
     }
 
-    private static async Task<Guid?> AuthorizedUserAsync(Guid accountId, HttpContext context,
-        PlatformDbContext db, TimeProvider clock, CancellationToken ct)
+    internal static async Task<Guid?> AuthorizedUserAsync(Guid accountId, HttpContext context,
+        PlatformDbContext db, TimeProvider clock, CancellationToken ct,
+        AccountAccess permission = AccountAccess.ManageWatchlist)
     {
         if (!Guid.TryParse(context.User.FindFirst(PlatformClaims.AccountId)?.Value, out var scoped)
             || scoped != accountId
@@ -88,7 +89,7 @@ internal static class PersonalWatchlistEndpoints
 
         var now = clock.GetUtcNow();
         var allowed = await db.AccountEntitlements.AnyAsync(grant => grant.UserId == userId
-            && grant.AccountId == accountId && grant.Permission == AccountAccess.ManageWatchlist
+            && grant.AccountId == accountId && grant.Permission == permission
             && !grant.AllowsLiveTrading && grant.EffectiveFrom <= now
             && (grant.EffectiveTo == null || grant.EffectiveTo > now)
             && grant.Account.Mode == TradingAccountMode.Paper
@@ -96,9 +97,9 @@ internal static class PersonalWatchlistEndpoints
         return allowed ? userId : null;
     }
 
-    private static string? NormalizeSymbol(string value)
+    internal static string? NormalizeSymbol(string? value)
     {
-        var normalized = value.Trim().ToUpperInvariant();
+        var normalized = value?.Trim().ToUpperInvariant() ?? "";
         return normalized.Length is > 0 and <= 12 && char.IsAsciiLetterUpper(normalized[0])
             && normalized.All(ch => char.IsAsciiLetterUpper(ch) || char.IsAsciiDigit(ch) || ch is '.' or '-')
                 ? normalized : null;

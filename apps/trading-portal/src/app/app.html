@@ -51,6 +51,7 @@
             (click)="menuOpen.set(false)"
             >Access requests</a
           >
+          <a routerLink="/app/admin/users" (click)="menuOpen.set(false)">Users &amp; Roles</a>
         </div>
       }
     </nav>
@@ -64,6 +65,9 @@
           ariaCurrentWhenActive="page"
           (click)="menuOpen.set(false)"
           >Profile</a
+        >
+        <a routerLink="/app/request-profile-change" (click)="menuOpen.set(false)"
+          >Request access change</a
         >
         <button type="button" class="logout" [disabled]="signingOut()" (click)="logout()">
           {{ signingOut() ? 'Signing out…' : 'Sign out' }}

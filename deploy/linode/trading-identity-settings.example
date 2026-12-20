@@ -4,11 +4,18 @@ LocalIdentity__RegistrationEnabled=false
 LocalIdentity__SignInEnabled=false
 AccessRequests__Enabled=false
 AccessRequests__AutoReadOnlyEnabled=false
+AccessRequests__TimedApprovalEnabled=false
+AccessRequests__UserChangesEnabled=false
 AccessRequests__ApprovalDeliveryEnabled=false
 PaperWorkspace__WatchlistsEnabled=false
-# Enable all three together only with the access-request Nginx routes installed,
-# a working Mailtrap sender, and a configured admin reviewer. Submit and verify
-# requests are public; approval, decline, and queue reads remain admin-only.
+PaperWorkspace__ControlsEnabled=false
+# Timed rollout: enable Enabled, AutoReadOnlyEnabled (verification intake),
+# ApprovalDeliveryEnabled, TimedApprovalEnabled, and the PaperWorkspace flags.
+# Enable UserChangesEnabled only after confirming general-admin sign-in and CSRF.
+# Install the Trading Nginx routes separately and confirm the Mailtrap sender.
+# Both admin types need Administration.Access and fresh MFA. Grant only
+# Administration.AccessRequests.Approve to approvers and only
+# Administration.Users.Manage to general admins. Never seed either through intake.
 
 Mail__BaseUrl=https://send.api.mailtrap.io
 Mail__ApiToken=

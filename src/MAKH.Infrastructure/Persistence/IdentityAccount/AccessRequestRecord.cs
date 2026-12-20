@@ -8,6 +8,7 @@ public enum AccessRequestStatus
     AwaitingEmailVerification,
     VerifiedPendingReview,
     VerifiedApproved,
+    AwaitingAutomaticDecision,
 }
 
 public sealed class AccessRequestRecord

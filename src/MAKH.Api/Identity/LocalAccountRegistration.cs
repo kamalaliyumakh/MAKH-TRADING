@@ -13,6 +13,10 @@ internal sealed class LocalAccountRegistration(
 {
     public async Task<IdentityResult> RegisterAsync(
         string displayName, string email, string password, CancellationToken cancellationToken = default)
+        => await RegisterAsync(displayName, email, password, null, cancellationToken);
+
+    public async Task<IdentityResult> RegisterAsync(
+        string displayName, string email, string password, Guid? accessRequestId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(displayName) || displayName.Trim().Length > 200
             || string.IsNullOrWhiteSpace(email) || email.Trim().Length > 254
@@ -43,6 +47,10 @@ internal sealed class LocalAccountRegistration(
                 return result;
             }
 
+            if (accessRequestId is { } requestId)
+                await database.Database.ExecuteSqlAsync($"""
+                    INSERT INTO iam.request_created_users(user_id, request_id) VALUES ({id}, {requestId})
+                    """, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return result;
         }

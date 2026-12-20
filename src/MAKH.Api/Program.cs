@@ -55,6 +55,8 @@ app.UseRateLimiter();
 app.MapLocalRegistration();
 app.MapAccessRequests();
 app.MapPersonalWatchlists();
+app.MapPaperWorkspace();
+app.MapUserProfileChanges();
 
 app.MapGet("/", () => Results.Ok(new { service = "MAKH.Api", status = "ready" }))
     .AllowAnonymous();

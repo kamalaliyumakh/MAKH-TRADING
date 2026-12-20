@@ -61,7 +61,8 @@ internal static class LocalRegistrationEndpoints
         {
             context.Response.Headers.CacheControl = "no-store";
             var email = input.Email?.Trim() ?? string.Empty;
-            var verifiedRequest = autoAccess && await provisional.CanEnrollAsync(email.ToUpperInvariant(), cancellationToken);
+            var requestId = autoAccess ? await provisional.EnrollmentRequestAsync(email.ToUpperInvariant(), cancellationToken) : null;
+            var verifiedRequest = requestId.HasValue;
             if (!verifiedRequest && (testerOnly || !openRegistration)
                 && !string.Equals(email, testerEmail, StringComparison.OrdinalIgnoreCase))
             {
@@ -71,7 +72,7 @@ internal static class LocalRegistrationEndpoints
                     message = "If verification is available for this request, a code will be sent.",
                 });
             }
-            var result = await registration.RegisterAsync(input.Name, email, input.Password, cancellationToken);
+            var result = await registration.RegisterAsync(input.Name, email, input.Password, requestId, cancellationToken);
             if (!result.Succeeded && !result.Errors.Any(error => error.Code == "DuplicateEmail"))
             {
                 return Results.BadRequest(new { message = "Enter a valid name and email and a password that meets the password requirements." });

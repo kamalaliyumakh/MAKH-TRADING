@@ -15,6 +15,10 @@ const readApi =
 const watchlistApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/watchlist$/i;
 const watchlistSymbolApi =
   /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/watchlist\/[a-z0-9.-]{1,12}$/i;
+const paperOrdersApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/simulated-orders$/i;
+const paperCancelApi =
+  /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/simulated-orders\/[a-f0-9-]{36}\/cancel$/i;
+const paperRiskApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/risk-rules$/i;
 
 @Injectable({ providedIn: 'root' })
 export class TradingSessionService {
@@ -99,8 +103,16 @@ export class TradingSessionService {
 
 export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
   const allowed =
-    (request.method === 'GET' && (readApi.test(request.url) || watchlistApi.test(request.url))) ||
-    (['PUT', 'DELETE'].includes(request.method) && watchlistSymbolApi.test(request.url));
+    (request.method === 'POST' && request.url === '/api/v1/account/change-requests') ||
+    (request.method === 'GET' &&
+      (readApi.test(request.url) ||
+        watchlistApi.test(request.url) ||
+        paperOrdersApi.test(request.url) ||
+        paperRiskApi.test(request.url))) ||
+    (['PUT', 'DELETE'].includes(request.method) && watchlistSymbolApi.test(request.url)) ||
+    (request.method === 'PUT' && paperRiskApi.test(request.url)) ||
+    (request.method === 'POST' &&
+      (paperOrdersApi.test(request.url) || paperCancelApi.test(request.url)));
   if (!allowed || !inject(HOSTED_TRADING_AUTH)) return next(request);
   const token = inject(TradingSessionService).token;
   return next(

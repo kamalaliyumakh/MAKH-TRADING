@@ -60,7 +60,9 @@ internal sealed partial class AccessApprovalNoticeDispatcher(
             {
                 var provisional = scope.ServiceProvider.GetRequiredService<ProvisionalTradingAccess>();
                 await mail.SendEmailAsync(request.Email, "MAKH Trading request received",
-                    "We received your access request. Verify this email within 24 hours to unlock read-only paper access. No orders or live trading are enabled.",
+                    configuration.GetValue<bool>("AccessRequests:TimedApprovalEnabled")
+                        ? "We received your access request. Verify this email within 24 hours. We’ll check your requested paper capability five minutes after verification. No live trading or brokerage access is granted."
+                        : "We received your access request. Verify this email within 24 hours to unlock read-only paper access. No orders or live trading are enabled.",
                     provisional.VerificationLink(request.Id), cancellationToken);
             }
             else if (request.Status == AccessRequestStatus.VerifiedPendingReview)
@@ -72,7 +74,10 @@ internal sealed partial class AccessApprovalNoticeDispatcher(
             else
             {
                 await mail.SendEmailAsync(request.Email, "MAKH Trading access request approved",
-                    "Your request for MAKH Trading platform access has been approved. This approval does not enable trading or create a brokerage account.",
+                    request.Status == AccessRequestStatus.VerifiedApproved
+                        && configuration.GetValue<bool>("AccessRequests:TimedApprovalEnabled")
+                        ? "Your requested paper-only access is approved. Sign in, or set up your account at https://makhtradindemo.makh.ng/portal/enroll. This does not create a brokerage account or permit real orders."
+                        : "Your request for MAKH Trading platform access has been approved. This approval does not enable trading or create a brokerage account.",
                     cancellationToken);
             }
             request.ApprovalNoticeSentAt = clock.GetUtcNow();

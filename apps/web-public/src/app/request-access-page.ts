@@ -11,7 +11,7 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
   template: `
     <article class="public-page request-page">
       <header class="page-hero">
-        <p class="page-eyebrow">Read-only access request</p>
+        <p class="page-eyebrow">Paper-only access request</p>
         <h1>Request access to MAKH</h1>
         <p class="page-lede">
           Tell us how to contact you and your general intended use. A request does not create a
@@ -24,8 +24,8 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
           <p class="page-eyebrow">Access request submitted</p>
           <h2>Check your email to continue</h2>
           <p>
-            If your request is eligible, we’ll email a verification link. Verify your inbox to
-            unlock read-only paper access while an administrator reviews your request.
+            If your request is eligible, we’ll email a verification link. After verification, we’ll
+            check your request and email you the next steps.
           </p>
           <p>We will never ask for your broker password by email.</p>
           <div class="page-actions"><a routerLink="/">Return home</a></div>

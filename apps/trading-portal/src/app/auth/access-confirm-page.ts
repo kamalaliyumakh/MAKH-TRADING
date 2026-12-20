@@ -1,21 +1,15 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
 @Component({
-  imports: [RouterLink],
   styleUrl: './auth-page.scss',
   template: `
     <article class="auth-card">
       <h1>Verify your access request</h1>
       @if (confirmed()) {
-        <p role="status">
-          Email verified. Read-only paper access is approved while your request is reviewed.
-        </p>
-        <p>
-          <a routerLink="/enroll">Set up a new account</a> or <a routerLink="/login">sign in</a>.
-        </p>
+        <p role="status">Email verified. We’ll email you when your request has been processed.</p>
       } @else {
         <p>Confirm that you requested access to MAKH Trading.</p>
         @if (error()) {

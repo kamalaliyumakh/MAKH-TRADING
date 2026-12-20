@@ -66,6 +66,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddHttpClient<IdentityMessageDelivery>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHostedService<AccessApprovalNoticeDispatcher>();
+        services.AddHostedService<TimedAccessDecisionWorker>();
         services.AddIdentityCore<LocalIdentityUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;

@@ -38,6 +38,12 @@ export class App {
       links: [
         { label: 'Paper trading', path: '/app/trading', icon: '⇄' },
         { label: 'Risk controls', path: '/app/risk', icon: '◇' },
+        ...(this.trading
+          ? [
+              { label: 'Simulated orders', path: '/app/simulated-orders', icon: '⇄' },
+              { label: 'Paper risk rules', path: '/app/paper-risk-rules', icon: '◇' },
+            ]
+          : []),
       ],
     },
     {

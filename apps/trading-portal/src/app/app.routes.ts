@@ -16,6 +16,35 @@ import { TwoFactorPage } from './auth/two-factor-page';
 export const routes: Routes = [
   { path: 'login', component: LoginPage, title: 'Sign In — MAKH Trading' },
   {
+    path: 'app/request-profile-change',
+    canActivate: [hostedOnlyGuard, localUatAuthGuard],
+    loadComponent: () =>
+      import('./auth/request-profile-change-page').then((page) => page.RequestProfileChangePage),
+    title: 'Request Paper Profile Change — MAKH Trading',
+  },
+  {
+    path: 'app/admin/users',
+    canActivate: [localUatAuthGuard],
+    loadComponent: () =>
+      import('./administration/users-roles-page').then((page) => page.UsersRolesPage),
+    title: 'Users & Roles — MAKH Trading',
+  },
+  {
+    path: 'app/simulated-orders',
+    canActivate: [hostedOnlyGuard, localUatAuthGuard],
+    loadComponent: () =>
+      import('./trading/paper-workspace-page').then((page) => page.PaperWorkspacePage),
+    title: 'Simulated Orders — MAKH Trading',
+  },
+  {
+    path: 'app/paper-risk-rules',
+    canActivate: [hostedOnlyGuard, localUatAuthGuard],
+    data: { paperRisk: true },
+    loadComponent: () =>
+      import('./trading/paper-workspace-page').then((page) => page.PaperWorkspacePage),
+    title: 'Paper Risk Rules — MAKH Trading',
+  },
+  {
     path: 'access-confirm',
     canActivate: [hostedOnlyGuard],
     loadComponent: () =>

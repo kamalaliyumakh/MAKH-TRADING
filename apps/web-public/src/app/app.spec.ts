@@ -24,7 +24,8 @@ describe('App', () => {
     await TestBed.inject(Router).navigateByUrl('/');
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.textContent).toContain('Scanner momentum never authorizes a trade');
+    expect(compiled.textContent).toContain('A 100%–600% move is not a recommendation.');
+    expect(compiled.textContent).toContain('does not place orders');
     expect(compiled.textContent).toContain('No account connection');
   });
 
@@ -134,7 +135,7 @@ describe('App', () => {
     expect(compiled.querySelector('label[for="email"]')).toBeTruthy();
     expect(compiled.querySelector('input[type="checkbox"]')).toBeTruthy();
     expect(compiled.textContent).toContain('Do not submit passwords, broker credentials');
-    expect(compiled.textContent).toContain('External delivery is disabled');
+    expect(compiled.textContent).toContain('verify your request and send access updates');
   });
 
   it('validates required request-access fields without transmitting data', async () => {

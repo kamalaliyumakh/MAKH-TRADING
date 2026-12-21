@@ -2,6 +2,7 @@
 # Do not commit real values. Leave feature flags false until hosted verification.
 LocalIdentity__RegistrationEnabled=false
 LocalIdentity__SignInEnabled=false
+LocalIdentity__AdminMfaEnabled=false
 AccessRequests__Enabled=false
 AccessRequests__AutoReadOnlyEnabled=false
 AccessRequests__TimedApprovalEnabled=false

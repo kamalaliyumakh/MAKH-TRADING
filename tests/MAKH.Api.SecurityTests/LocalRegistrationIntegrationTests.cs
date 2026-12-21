@@ -397,6 +397,10 @@ public sealed class LocalRegistrationIntegrationTests
         {
             RoleId = adminRole, ClaimType = PlatformClaims.Permission, ClaimValue = AuthorizationPolicies.AdministrationAccess,
         });
+        database.RoleClaims.Add(new Microsoft.AspNetCore.Identity.IdentityRoleClaim<Guid>
+        {
+            RoleId = adminRole, ClaimType = PlatformClaims.Permission, ClaimValue = AuthorizationPolicies.UserAdministration,
+        });
         database.UserRoles.AddRange(
             new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { RoleId = adminRole, UserId = userId },
             new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { RoleId = adminRole, UserId = grant.UserId });
@@ -457,6 +461,67 @@ public sealed class LocalRegistrationIntegrationTests
         }
         Assert.NotNull(nextAlert);
         Assert.InRange(nextAlert.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1));
+
+        await using var localAdminFactory = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["LocalIdentity:AdminMfaEnabled"] = "true" })));
+        using var localAdmin = localAdminFactory.CreateClient();
+        using var credentials = await localAdmin.PostAsJsonAsync("/auth/local/sign-in", new
+        { email = registration.email, password = replacement });
+        Assert.Equal(HttpStatusCode.Accepted, credentials.StatusCode);
+        var adminChallenge = (await credentials.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeId").GetGuid();
+        using var emailOtp = await localAdmin.PostAsJsonAsync("/auth/local/sign-in/verify",
+            new { challengeId = adminChallenge, code = delivery.Code });
+        Assert.Equal(HttpStatusCode.OK, emailOtp.StatusCode);
+        var baseToken = (await emailOtp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+        using var beforeMfa = await SendBearerAsync(localAdmin, HttpMethod.Get, "/api/v1/administration/users", baseToken);
+        Assert.Equal(HttpStatusCode.Forbidden, beforeMfa.StatusCode);
+        using var setup = await SendBearerAsync(localAdmin, HttpMethod.Post, "/auth/local/admin-mfa/setup", baseToken);
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        var setupData = await setup.Content.ReadFromJsonAsync<JsonElement>();
+        var setupToken = setupData.GetProperty("accessToken").GetString()!;
+        var authenticatorCode = AuthenticatorFixtureCode(setupData.GetProperty("key").GetString()!);
+        using var incorrectAuthenticator = await SendBearerAsync(localAdmin, HttpMethod.Post,
+            "/auth/local/admin-mfa/verify", setupToken, new { code = "invalid" });
+        Assert.Equal(HttpStatusCode.BadRequest, incorrectAuthenticator.StatusCode);
+        using var stepUp = await SendBearerAsync(localAdmin, HttpMethod.Post,
+            "/auth/local/admin-mfa/verify", setupToken, new { code = authenticatorCode });
+        Assert.Equal(HttpStatusCode.OK, stepUp.StatusCode);
+        var adminJwt = (await stepUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+        using var usersPage = await SendBearerAsync(localAdmin, HttpMethod.Get, "/api/v1/administration/users", adminJwt);
+        Assert.Equal(HttpStatusCode.OK, usersPage.StatusCode);
+        using var noApproval = await SendBearerAsync(localAdmin, HttpMethod.Post, route, adminJwt, new { status = "Approved" });
+        Assert.Equal(HttpStatusCode.Forbidden, noApproval.StatusCode);
+        using var replayMfa = await SendBearerAsync(localAdmin, HttpMethod.Post, "/auth/local/admin-mfa/verify",
+            adminJwt, new { code = authenticatorCode });
+        Assert.Equal(HttpStatusCode.BadRequest, replayMfa.StatusCode);
+        using var noReenrollment = await SendBearerAsync(localAdmin, HttpMethod.Post, "/auth/local/admin-mfa/setup", adminJwt);
+        Assert.Equal(HttpStatusCode.Conflict, noReenrollment.StatusCode);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350",
+        Justification = "Test-only RFC 6238 fixture matches the framework's authenticator provider.")]
+    private static string AuthenticatorFixtureCode(string base32)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = new List<byte>();
+        var value = 0;
+        var bits = 0;
+        foreach (var character in base32)
+        {
+            value = (value << 5) | alphabet.IndexOf(character, StringComparison.Ordinal);
+            bits += 5;
+            if (bits < 8) continue;
+            bytes.Add((byte)(value >> (bits - 8)));
+            bits -= 8;
+        }
+        Span<byte> counter = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter,
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        var digest = System.Security.Cryptography.HMACSHA1.HashData(bytes.ToArray(), counter);
+        var offset = digest[^1] & 15;
+        var truncated = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(digest.AsSpan(offset, 4)) & int.MaxValue;
+        return (truncated % 1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition)

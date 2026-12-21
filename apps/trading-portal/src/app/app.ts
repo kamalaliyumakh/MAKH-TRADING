@@ -20,6 +20,7 @@ export class App {
   protected readonly authRoute = signal(true);
   protected readonly menuOpen = signal(false);
   protected readonly canReviewAccess = signal(false);
+  protected readonly canManageUsers = signal(false);
   protected readonly signOutError = signal('');
   protected readonly signingOut = signal(false);
   private permissionCheck = 0;
@@ -88,6 +89,7 @@ export class App {
       this.permissionCheck++;
       this.serverSessionSeen = false;
       this.canReviewAccess.set(false);
+      this.canManageUsers.set(false);
       this.trading?.clear();
       await this.auth.logout(this.router);
     } catch {
@@ -105,6 +107,7 @@ export class App {
   private setRouteState(url: string): void {
     this.authRoute.set(
       url.startsWith('/login') ||
+        url.split(/[?#]/, 1)[0] === '/admin-mfa' ||
         url.split(/[?#]/, 1)[0] === '/enroll' ||
         url.split(/[?#]/, 1)[0] === '/access-confirm' ||
         url.startsWith('/register') ||
@@ -121,25 +124,36 @@ export class App {
     const check = ++this.permissionCheck;
     if (this.authRoute() || !this.http) {
       this.canReviewAccess.set(false);
+      this.canManageUsers.set(false);
       return;
     }
-    let allowed = false;
+    const [allowed, manage] = await Promise.all([
+      this.checkAdminPermission('/api/v1/administration/access-requests/permission'),
+      this.trading?.adminElevated
+        ? this.checkAdminPermission('/api/v1/administration/users/permission')
+        : false,
+    ]);
+    if (check === this.permissionCheck) {
+      this.serverSessionSeen ||= allowed && !this.trading;
+      this.canReviewAccess.set(allowed);
+      this.canManageUsers.set(manage);
+    }
+  }
+
+  private async checkAdminPermission(url: string): Promise<boolean> {
+    if (!this.http) return false;
     try {
       const response = await firstValueFrom(
         this.http
-          .get('/api/v1/administration/access-requests/permission', {
+          .get(url, {
             observe: 'response',
             responseType: 'text',
           })
           .pipe(timeout(5000)),
       );
-      allowed = response.status === 204;
+      return response.status === 204;
     } catch {
-      // Unavailable, unauthorized and forbidden all hide the administration menu.
-    }
-    if (check === this.permissionCheck) {
-      this.serverSessionSeen ||= allowed;
-      this.canReviewAccess.set(allowed);
+      return false;
     }
   }
 }

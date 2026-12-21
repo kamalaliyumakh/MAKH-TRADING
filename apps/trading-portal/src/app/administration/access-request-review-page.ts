@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
+import { HOSTED_TRADING_AUTH } from '../auth/trading-session.service';
 
 const queueUrl = '/api/v1/administration/access-requests';
 const statuses = ['Pending', 'Approved', 'Declined'] as const;
@@ -162,6 +163,7 @@ export const accessRequestReviewGuard: CanActivateFn = () => {
 })
 export class AccessRequestReviewPage implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly hosted = inject(HOSTED_TRADING_AUTH);
   protected readonly statuses = statuses;
   protected readonly filter = signal<Status>('Pending');
   protected readonly offset = signal(0);
@@ -202,12 +204,17 @@ export class AccessRequestReviewPage implements OnInit {
     this.busy.set(true);
     this.error.set('');
     try {
-      const csrf = await firstValueFrom(this.http.get<{ token: string }>('/auth/csrf'));
+      const headers: Record<string, string> = this.hosted
+        ? {}
+        : {
+            'X-CSRF-TOKEN': (await firstValueFrom(this.http.get<{ token: string }>('/auth/csrf')))
+              .token,
+          };
       await firstValueFrom(
         this.http.post(
           queueUrl + '/' + encodeURIComponent(decision.id) + '/decision',
           { status: decision.status },
-          { headers: { 'X-CSRF-TOKEN': csrf.token } },
+          { headers },
         ),
       );
       await this.load(this.filter(), this.offset());

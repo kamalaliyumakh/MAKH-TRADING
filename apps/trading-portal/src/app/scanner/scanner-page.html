@@ -41,9 +41,7 @@
       <span>No candidate evidence is displayed because authoritative recovery failed.</span>
     </div>
   } @else if (availability() === 'Empty') {
-    <div class="empty" role="status">
-      No scanner candidates are available for this account yet.
-    </div>
+    <div class="empty" role="status">No scanner candidates are available for this account yet.</div>
   } @else {
     @if (correctionReason()) {
       <aside class="warning correction" role="status">

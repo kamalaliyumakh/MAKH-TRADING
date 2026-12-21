@@ -105,6 +105,12 @@ export class TwoFactorPage {
       if (this.trading) await this.trading.verify(this.code);
       else if (!this.auth.verifyMfa(this.email, this.code)) throw new Error('Invalid code');
       const candidate = this.route.snapshot.queryParamMap.get('returnUrl');
+      if (this.trading?.adminMfaAvailable) {
+        await this.router.navigate(['/admin-mfa'], {
+          queryParams: { returnUrl: candidate?.startsWith('/app') ? candidate : '/app' },
+        });
+        return;
+      }
       await this.router.navigateByUrl(candidate?.startsWith('/app') ? candidate : '/app');
     } catch {
       this.error.set('Sign-in could not be completed. Check your code or start again.');

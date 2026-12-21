@@ -21,7 +21,13 @@ internal static class UserProfileChangeEndpoints
                 .RequireRateLimiting(LocalRegistrationEndpoints.Policy);
         var admins = app.MapGroup("/api/v1/administration/users")
             .RequireAuthorization(AuthorizationPolicies.AdministrationAccess, AuthorizationPolicies.UserAdministration);
+        if (LocalAdminMfaEndpoints.Enabled(app.Configuration)) admins.WithMetadata(new LocalJwtReadAccess());
         admins.MapGet("", ListAsync);
+        admins.MapGet("/permission", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.NoContent();
+        });
         admins.MapPut("/{userId:guid}/paper-profile", UpdateAsync);
     }
 
@@ -74,7 +80,8 @@ internal static class UserProfileChangeEndpoints
         TimeProvider clock, IAntiforgery antiforgery, HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!await antiforgery.IsRequestValidAsync(http)) return Results.BadRequest();
+        if (!LocalAdminMfaEndpoints.IsBearerAdmin(http)
+            && !await antiforgery.IsRequestValidAsync(http)) return Results.BadRequest();
         if (!TrySubject(http, out var reviewer) || reviewer == userId) return Denied();
         var accountType = input.AccountType ?? "";
         var requested = ProvisionalTradingAccess.RequestedPermission(accountType);

@@ -19,6 +19,10 @@ const paperOrdersApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/simulated-or
 const paperCancelApi =
   /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/simulated-orders\/[a-f0-9-]{36}\/cancel$/i;
 const paperRiskApi = /^\/api\/v1\/paper\/accounts\/[a-f0-9-]{36}\/risk-rules$/i;
+const adminReads =
+  /^\/api\/v1\/administration\/(?:access-requests(?:\/permission)?\/?|users(?:\/permission)?)$/;
+const adminDecision = /^\/api\/v1\/administration\/access-requests\/[a-f0-9-]{36}\/decision$/i;
+const adminProfile = /^\/api\/v1\/administration\/users\/[a-f0-9-]{36}\/paper-profile$/i;
 
 @Injectable({ providedIn: 'root' })
 export class TradingSessionService {
@@ -27,6 +31,8 @@ export class TradingSessionService {
   private codeDeadline = 0;
   private accessToken: string | null = null;
   private expiresAt = 0;
+  adminMfaAvailable = false;
+  adminElevated = false;
 
   get token(): string | null {
     return Date.now() < this.expiresAt ? this.accessToken : null;
@@ -82,13 +88,45 @@ export class TradingSessionService {
     if (typeof result?.accessToken !== 'string' || !result.accessToken || result.expiresIn !== 600)
       throw new Error('Sign-in unavailable');
     const session = await firstValueFrom(
-      this.http.get<{ accountId: string | null; accountMode: string | null }>(
-        '/auth/local/session',
-        { headers: { Authorization: 'Bearer ' + result.accessToken } },
-      ),
+      this.http.get<{
+        accountId: string | null;
+        accountMode: string | null;
+        adminMfaAvailable?: boolean;
+      }>('/auth/local/session', { headers: { Authorization: 'Bearer ' + result.accessToken } }),
     );
-    if (!session?.accountId || session.accountMode !== 'paper')
+    this.adminMfaAvailable = session?.adminMfaAvailable === true;
+    if (!this.adminMfaAvailable && (!session?.accountId || session.accountMode !== 'paper'))
       throw new Error('No active paper account');
+    this.accessToken = result.accessToken;
+    this.expiresAt = Date.now() + result.expiresIn * 1000;
+  }
+
+  async setupAuthenticator(): Promise<string> {
+    const result = await firstValueFrom(
+      this.http.post<{
+        key: string;
+        accessToken: string;
+        expiresIn: number;
+      }>('/auth/local/admin-mfa/setup', null),
+    );
+    if (!/^[A-Z2-7]{16,64}$/i.test(result?.key ?? '')) throw new Error('Invalid setup');
+    this.setAccessToken(result);
+    return result.key;
+  }
+
+  async verifyAuthenticator(code: string): Promise<void> {
+    const result = await firstValueFrom(
+      this.http.post<{ accessToken: string; expiresIn: number }>('/auth/local/admin-mfa/verify', {
+        code,
+      }),
+    );
+    this.setAccessToken(result);
+    this.adminElevated = true;
+  }
+
+  private setAccessToken(result: { accessToken: string; expiresIn: number }): void {
+    if (typeof result?.accessToken !== 'string' || !result.accessToken || result.expiresIn !== 600)
+      throw new Error('Sign-in unavailable');
     this.accessToken = result.accessToken;
     this.expiresAt = Date.now() + result.expiresIn * 1000;
   }
@@ -98,10 +136,13 @@ export class TradingSessionService {
     this.codeDeadline = 0;
     this.accessToken = null;
     this.expiresAt = 0;
+    this.adminMfaAvailable = false;
+    this.adminElevated = false;
   }
 }
 
 export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
+  if (!inject(HOSTED_TRADING_AUTH)) return next(request);
   const allowed =
     (request.method === 'POST' && request.url === '/api/v1/account/change-requests') ||
     (request.method === 'GET' &&
@@ -113,8 +154,17 @@ export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
     (request.method === 'PUT' && paperRiskApi.test(request.url)) ||
     (request.method === 'POST' &&
       (paperOrdersApi.test(request.url) || paperCancelApi.test(request.url)));
-  if (!allowed || !inject(HOSTED_TRADING_AUTH)) return next(request);
-  const token = inject(TradingSessionService).token;
+  const authenticatorRoute =
+    (request.method === 'GET' && request.url === '/auth/local/admin-mfa/status') ||
+    (request.method === 'POST' && /^\/auth\/local\/admin-mfa\/(setup|verify)$/.test(request.url));
+  const adminRoute =
+    (request.method === 'GET' && adminReads.test(request.url)) ||
+    (request.method === 'POST' && adminDecision.test(request.url)) ||
+    (request.method === 'PUT' && adminProfile.test(request.url));
+  if (!allowed && !authenticatorRoute && !adminRoute) return next(request);
+  const session = inject(TradingSessionService);
+  if (adminRoute && !session.adminElevated) return next(request);
+  const token = session.token;
   return next(
     token ? request.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : request,
   );

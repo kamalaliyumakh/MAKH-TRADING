@@ -83,7 +83,16 @@ internal sealed class LocalJwtAuthenticationHandler(
             select account.Id).Distinct().Take(2).ToArrayAsync(Context.RequestAborted);
 
         var localIdentity = new System.Security.Claims.ClaimsIdentity(
-            [new System.Security.Claims.Claim(PlatformClaims.Subject, userId.ToString("D"))], SchemeName);
+            [new System.Security.Claims.Claim(PlatformClaims.Subject, userId.ToString("D")),
+             new System.Security.Claims.Claim(LocalAccessTokenIssuer.PasswordRevisionClaim,
+                 LocalAccessTokenIssuer.PasswordRevision(stamp))], SchemeName);
+        if (configuration.GetValue<bool>("LocalIdentity:AdminMfaEnabled")
+            && identity.HasClaim(PlatformClaims.AuthenticationMethod, "mfa")
+            && identity.FindFirst(PlatformClaims.AuthenticationTime) is { } authenticatedAt)
+        {
+            localIdentity.AddClaim(new System.Security.Claims.Claim(PlatformClaims.AuthenticationMethod, "mfa"));
+            localIdentity.AddClaim(authenticatedAt);
+        }
         if (accounts.Length == 1)
         {
             localIdentity.AddClaim(new System.Security.Claims.Claim(PlatformClaims.AccountId, accounts[0].ToString("D")));

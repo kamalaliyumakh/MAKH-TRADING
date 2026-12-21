@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { HOSTED_TRADING_AUTH } from '../auth/trading-session.service';
 
 interface UserRow {
   id: string;
@@ -70,6 +71,7 @@ interface UserRow {
 })
 export class UsersRolesPage implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly hosted = inject(HOSTED_TRADING_AUTH);
   protected readonly rows = signal<UserRow[]>([]);
   protected readonly message = signal('');
   protected readonly busy = signal(false);
@@ -100,12 +102,17 @@ export class UsersRolesPage implements OnInit {
     this.busy.set(true);
     this.message.set('');
     try {
-      const csrf = await firstValueFrom(this.http.get<{ token: string }>('/auth/csrf'));
+      const headers: Record<string, string> = this.hosted
+        ? {}
+        : {
+            'X-CSRF-TOKEN': (await firstValueFrom(this.http.get<{ token: string }>('/auth/csrf')))
+              .token,
+          };
       await firstValueFrom(
         this.http.put(
           `/api/v1/administration/users/${row.id}/paper-profile`,
           { accountType, requestId },
-          { headers: { 'X-CSRF-TOKEN': csrf.token } },
+          { headers },
         ),
       );
       this.message.set('Paper profile updated.');

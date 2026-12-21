@@ -149,7 +149,7 @@ describe('ScannerPage', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      'authoritative scanner snapshot contains no candidates',
+      'No scanner candidates are available for this account yet.',
     );
     expect((fixture.nativeElement as HTMLElement).querySelector('table')).toBeNull();
   });

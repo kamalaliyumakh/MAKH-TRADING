@@ -16,6 +16,12 @@ import { TwoFactorPage } from './auth/two-factor-page';
 export const routes: Routes = [
   { path: 'login', component: LoginPage, title: 'Sign In — MAKH Trading' },
   {
+    path: 'admin-mfa',
+    canActivate: [hostedOnlyGuard, localUatAuthGuard],
+    loadComponent: () => import('./auth/admin-mfa-page').then((page) => page.AdminMfaPage),
+    title: 'Administrator Verification — MAKH Trading',
+  },
+  {
     path: 'app/request-profile-change',
     canActivate: [hostedOnlyGuard, localUatAuthGuard],
     loadComponent: () =>

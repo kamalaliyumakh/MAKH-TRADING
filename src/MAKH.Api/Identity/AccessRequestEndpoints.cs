@@ -24,6 +24,7 @@ internal static class AccessRequestEndpoints
             }).AllowAnonymous().RequireRateLimiting(LocalRegistrationEndpoints.Policy);
         var review = app.MapGroup("/api/v1/administration/access-requests")
             .RequireAuthorization(AuthorizationPolicies.AdministrationAccess);
+        if (LocalAdminMfaEndpoints.Enabled(app.Configuration)) review.WithMetadata(new LocalJwtReadAccess());
         review.MapGet("/permission", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -103,7 +104,8 @@ internal static class AccessRequestEndpoints
         IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+        if (!LocalAdminMfaEndpoints.IsBearerAdmin(context)
+            && !await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
         if (!Guid.TryParse(context.User.FindFirst(PlatformClaims.Subject)?.Value, out var reviewer)
             || reviewer == Guid.Empty) return Results.Forbid();
         if (input.Status is not ("Approved" or "Declined")) return Results.BadRequest();

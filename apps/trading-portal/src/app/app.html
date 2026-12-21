@@ -51,6 +51,11 @@
             (click)="menuOpen.set(false)"
             >Access requests</a
           >
+        </div>
+      }
+      @if (canManageUsers()) {
+        <div class="nav-group">
+          <p class="nav-label">User administration</p>
           <a routerLink="/app/admin/users" (click)="menuOpen.set(false)">Users &amp; Roles</a>
         </div>
       }

@@ -12,12 +12,21 @@ internal static class LocalRegistrationEndpoints
 {
     internal const string Policy = "local-registration";
     internal const string WatchlistPolicy = "paper-watchlist";
+    internal const string AdminMfaPolicy = "local-admin-mfa";
     private const string RecoveryPolicy = "local-password-recovery";
 
     public static void AddLocalRegistrationRateLimit(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy(AdminMfaPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst(PlatformClaims.Subject)?.Value ?? "unsigned",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 6,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
             options.AddPolicy(WatchlistPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
                 context.User.FindFirst(PlatformClaims.Subject)?.Value ?? "unsigned",
                 _ => new FixedWindowRateLimiterOptions
@@ -116,14 +125,20 @@ internal static class LocalRegistrationEndpoints
     {
         if (!app.Configuration.GetValue<bool>("LocalIdentity:SignInEnabled")) return;
 
-        app.MapGet("/auth/local/session", (HttpContext context) =>
+        app.MapGet("/auth/local/session", async (HttpContext context, IConfiguration configuration,
+            ILocalPermissionReader permissions, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            var subject = context.User.FindFirst(PlatformClaims.Subject)?.Value;
+            var adminMfaAvailable = LocalAdminMfaEndpoints.Enabled(configuration)
+                && Guid.TryParse(subject, out var userId)
+                && await permissions.HasPermissionAsync(userId, AuthorizationPolicies.AdministrationAccess, ct);
             return Results.Ok(new
             {
-                userId = context.User.FindFirst(PlatformClaims.Subject)?.Value,
+                userId = subject,
                 accountId = context.User.FindFirst(PlatformClaims.AccountId)?.Value,
                 accountMode = context.User.FindFirst(PlatformClaims.AccountMode)?.Value,
+                adminMfaAvailable,
             });
         }).RequireAuthorization(policy => policy
             .AddAuthenticationSchemes(LocalJwtAuthenticationHandler.SchemeName)

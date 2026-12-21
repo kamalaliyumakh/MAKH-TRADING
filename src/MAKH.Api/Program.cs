@@ -53,6 +53,7 @@ LocalJwtReadAccess.Use(app);
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapLocalRegistration();
+app.MapLocalAdminMfa();
 app.MapAccessRequests();
 app.MapPersonalWatchlists();
 app.MapPaperWorkspace();

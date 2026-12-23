@@ -23,9 +23,10 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.textContent).toContain('Paper trading workspace');
     expect(compiled.textContent).toContain('Paper only');
-    expect(compiled.textContent).toContain('does not send orders to a broker');
+    expect(compiled.querySelector('.mode')?.getAttribute('title')).toContain(
+      'No broker connection',
+    );
   });
 
   it('moves keyboard focus to portal content without navigating', async () => {

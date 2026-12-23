@@ -106,6 +106,7 @@ tbody th > *,
   border-color: #3a7766;
   color: #a4efcc;
 }
+input,
 button,
 select {
   min-height: 44px;
@@ -115,6 +116,13 @@ select {
   color: #f7fafc;
   background: #192e42;
   font: inherit;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
 }
 button:not(:disabled) {
   cursor: pointer;

@@ -1,6 +1,5 @@
 <section class="directory" aria-labelledby="directory-title">
   <header class="intro">
-    <p class="eyebrow">Administration</p>
     <h1 id="directory-title">Users &amp; Roles</h1>
     <p>Review account status, roles, and requests to change paper access.</p>
   </header>
@@ -14,6 +13,15 @@
   <section class="panel" aria-labelledby="accounts-title" [attr.aria-busy]="busy()">
     <header class="toolbar">
       <h2 id="accounts-title">Accounts</h2>
+      <label class="search">
+        <span>Filter this page</span>
+        <input
+          type="search"
+          placeholder="Name, email, or role"
+          [ngModel]="filter()"
+          (ngModelChange)="filter.set($event)"
+        />
+      </label>
       <button type="button" [disabled]="busy()" (click)="load(offset())">Refresh</button>
     </header>
     @if (loadFailed()) {
@@ -25,6 +33,8 @@
       <p class="empty" role="status">Loading accounts…</p>
     } @else if (!rows().length) {
       <p class="empty">No accounts on this page.</p>
+    } @else if (!visibleRows().length) {
+      <p class="empty" role="status">No accounts match this filter on the current page.</p>
     } @else {
       <div
         class="table-scroll"
@@ -43,7 +53,7 @@
             </tr>
           </thead>
           <tbody>
-            @for (row of rows(); track row.id) {
+            @for (row of visibleRows(); track row.id) {
               <tr>
                 <th scope="row">
                   <strong>{{ row.displayName || 'Unnamed account' }}</strong>

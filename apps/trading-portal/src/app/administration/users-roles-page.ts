@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { HOSTED_TRADING_AUTH } from '../auth/trading-session.service';
@@ -28,6 +28,15 @@ export class UsersRolesPage implements OnInit {
   protected readonly busy = signal(false);
   protected readonly offset = signal(0);
   protected readonly loadFailed = signal(false);
+  protected readonly filter = signal('');
+  protected readonly visibleRows = computed(() => {
+    const query = this.filter().trim().toLowerCase();
+    return this.rows().filter((row) =>
+      [row.displayName, row.email, ...row.roles].some((value) =>
+        value?.toLowerCase().includes(query),
+      ),
+    );
+  });
 
   ngOnInit(): void {
     void this.load(0);

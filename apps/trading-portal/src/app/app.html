@@ -2,23 +2,14 @@
   <a class="skip-link" href="#portal-content" (click)="skipToContent($event)"
     >Skip to portal content</a
   >
-  <header class="portal-header">
+  <aside class="portal-header" [class.menu-open]="menuOpen()">
     <a class="brand" routerLink="/app" aria-label="MAKH Trading dashboard"
       ><span class="brand-logo"
         ><span class="brand-emblem"><img src="makh-trading-logo.png" alt="" /></span
         ><span class="brand-name"><strong>MAKH</strong><small>TRADING</small></span></span
       ></a
     >
-    <button
-      class="menu-toggle"
-      type="button"
-      aria-controls="portal-navigation"
-      [attr.aria-expanded]="menuOpen()"
-      (click)="menuOpen.set(!menuOpen())"
-    >
-      {{ menuOpen() ? 'Close menu' : 'Menu' }}
-    </button>
-    <nav id="portal-navigation" aria-label="Portal" [class.menu-open]="menuOpen()">
+    <nav id="portal-navigation" aria-label="Portal">
       @for (section of sections; track section.label) {
         <div class="nav-group">
           <p class="nav-label">{{ section.label }}</p>
@@ -65,40 +56,44 @@
         </div>
       }
     </nav>
-    <div class="header-state">
-      <span class="status-dot" aria-hidden="true"></span
-      ><strong class="mode">Paper trading workspace</strong>
-      <div class="account-actions" role="group" aria-label="Account actions">
-        <a
-          routerLink="/app/settings"
-          routerLinkActive="active"
-          ariaCurrentWhenActive="page"
-          (click)="menuOpen.set(false)"
-          >Profile</a
-        >
-        <a
-          routerLink="/app/request-profile-change"
-          routerLinkActive="active"
-          ariaCurrentWhenActive="page"
-          (click)="menuOpen.set(false)"
-          >Request access change</a
-        >
-        <button type="button" class="logout" [disabled]="signingOut()" (click)="logout()">
-          {{ signingOut() ? 'Signing out…' : 'Sign out' }}
-        </button>
-      </div>
-      @if (signOutError()) {
-        <p role="alert">{{ signOutError() }}</p>
-      }
+  </aside>
+  <header class="topbar">
+    <button
+      type="button"
+      class="menu-toggle"
+      aria-controls="portal-navigation"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="menuOpen.set(!menuOpen())"
+    >
+      {{ menuOpen() ? 'Close menu' : 'Menu' }}
+    </button>
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a routerLink="/app">Workspace</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{ pageName() }}</span>
+    </nav>
+    <div class="top-actions">
+      <span class="mode" title="Orders are simulated. No broker connection or live trading."
+        >Paper only</span
+      >
+      <details class="account-menu" #account>
+        <summary>Account</summary>
+        <div class="account-actions">
+          <a routerLink="/app/settings" (click)="account.open = false">Profile</a>
+          <a routerLink="/app/request-profile-change" (click)="account.open = false"
+            >Request access change</a
+          >
+          <button type="button" class="logout" [disabled]="signingOut()" (click)="logout()">
+            {{ signingOut() ? 'Signing out…' : 'Sign out' }}
+          </button>
+          @if (signOutError()) {
+            <p role="alert">{{ signOutError() }}</p>
+          }
+        </div>
+      </details>
     </div>
   </header>
 }
 <main id="portal-content" [class.shell]="!authRoute()" tabindex="-1">
-  @if (!authRoute()) {
-    <makh-foundation-status
-      label="Paper only"
-      detail="Orders are simulated. This workspace does not send orders to a broker or support live trading."
-    />
-  }
   <router-outlet />
 </main>

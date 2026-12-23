@@ -1,14 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { FoundationStatus } from '@makh/ui';
 import { LocalUatAuthService } from './auth/local-uat-auth.service';
 import { HOSTED_TRADING_AUTH, TradingSessionService } from './auth/trading-session.service';
 import { firstValueFrom, timeout } from 'rxjs';
 
 @Component({
   selector: 'makh-root',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, FoundationStatus],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -19,6 +18,7 @@ export class App {
   private readonly trading = inject(HOSTED_TRADING_AUTH) ? inject(TradingSessionService) : null;
   protected readonly authRoute = signal(true);
   protected readonly menuOpen = signal(false);
+  protected readonly pageName = signal('Dashboard');
   protected readonly canReviewAccess = signal(false);
   protected readonly canManageUsers = signal(false);
   protected readonly signOutError = signal('');
@@ -110,6 +110,19 @@ export class App {
   }
 
   private setRouteState(url: string): void {
+    const path = url.split(/[?#]/, 1)[0];
+    const labels: Record<string, string> = {
+      '/app/admin/users': 'Users & Roles',
+      '/app/admin/access-requests': 'Access requests',
+      '/app/settings': 'Profile',
+      '/app/request-profile-change': 'Request access change',
+    };
+    this.pageName.set(
+      labels[path] ??
+        this.sections.flatMap((section) => section.links).find((link) => link.path === path)
+          ?.label ??
+        (path.startsWith('/app/symbols/') ? 'Symbol workspace' : 'Dashboard'),
+    );
     this.authRoute.set(
       url.startsWith('/login') ||
         url.split(/[?#]/, 1)[0] === '/admin-mfa' ||

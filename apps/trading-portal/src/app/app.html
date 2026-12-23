@@ -41,28 +41,33 @@
           }
         </div>
       }
-      @if (canReviewAccess()) {
+      @if (canReviewAccess() || canManageUsers()) {
         <div class="nav-group">
           <p class="nav-label">Administration</p>
-          <a
-            routerLink="/app/admin/access-requests"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            (click)="menuOpen.set(false)"
-            >Access requests</a
-          >
-        </div>
-      }
-      @if (canManageUsers()) {
-        <div class="nav-group">
-          <p class="nav-label">User administration</p>
-          <a routerLink="/app/admin/users" (click)="menuOpen.set(false)">Users &amp; Roles</a>
+          @if (canReviewAccess()) {
+            <a
+              routerLink="/app/admin/access-requests"
+              routerLinkActive="active"
+              ariaCurrentWhenActive="page"
+              (click)="menuOpen.set(false)"
+              >Access requests</a
+            >
+          }
+          @if (canManageUsers()) {
+            <a
+              routerLink="/app/admin/users"
+              routerLinkActive="active"
+              ariaCurrentWhenActive="page"
+              (click)="menuOpen.set(false)"
+              >Users &amp; Roles</a
+            >
+          }
         </div>
       }
     </nav>
     <div class="header-state">
       <span class="status-dot" aria-hidden="true"></span
-      ><strong class="mode">Paper mode · Foundation only</strong>
+      ><strong class="mode">Paper trading workspace</strong>
       <div class="account-actions" role="group" aria-label="Account actions">
         <a
           routerLink="/app/settings"
@@ -71,7 +76,11 @@
           (click)="menuOpen.set(false)"
           >Profile</a
         >
-        <a routerLink="/app/request-profile-change" (click)="menuOpen.set(false)"
+        <a
+          routerLink="/app/request-profile-change"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          (click)="menuOpen.set(false)"
           >Request access change</a
         >
         <button type="button" class="logout" [disabled]="signingOut()" (click)="logout()">
@@ -87,8 +96,8 @@
 <main id="portal-content" [class.shell]="!authRoute()" tabindex="-1">
   @if (!authRoute()) {
     <makh-foundation-status
-      label="Entry locked"
-      detail="Synthetic portal evidence only. Identity, broker connectivity, risk authority, order submission, and live mode are not configured."
+      label="Paper only"
+      detail="Orders are simulated. This workspace does not send orders to a broker or support live trading."
     />
   }
   <router-outlet />

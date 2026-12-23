@@ -35,10 +35,8 @@ export class App {
       ],
     },
     {
-      label: 'Trading & risk',
+      label: 'Paper workspace',
       links: [
-        { label: 'Paper trading', path: '/app/trading', icon: '⇄' },
-        { label: 'Risk controls', path: '/app/risk', icon: '◇' },
         ...(this.trading
           ? [
               { label: 'Simulated orders', path: '/app/simulated-orders', icon: '⇄' },
@@ -48,13 +46,20 @@ export class App {
       ],
     },
     {
+      label: 'Trading & risk overview',
+      links: [
+        { label: 'Paper trading', path: '/app/trading', icon: '⇄' },
+        { label: 'Risk controls', path: '/app/risk', icon: '◇' },
+      ],
+    },
+    {
       label: 'Records',
       links: [
         { label: 'Trading journal', path: '/app/journal', icon: '▤' },
         { label: 'Reports', path: '/app/reports', icon: '⌗' },
       ],
     },
-  ];
+  ].filter((section) => section.links.length);
 
   constructor() {
     this.setRouteState(this.router.url);

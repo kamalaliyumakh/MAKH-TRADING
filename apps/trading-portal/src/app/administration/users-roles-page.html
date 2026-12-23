@@ -1,0 +1,148 @@
+<section class="directory" aria-labelledby="directory-title">
+  <header class="intro">
+    <p class="eyebrow">Administration</p>
+    <h1 id="directory-title">Users &amp; Roles</h1>
+    <p>Review account status, roles, and requests to change paper access.</p>
+  </header>
+  <p class="guidance">
+    <strong>Paper access only.</strong> For accounts created through signup, an admin can apply only
+    the specific change the user requested.
+  </p>
+  @if (message()) {
+    <p class="notice" role="status">{{ message() }}</p>
+  }
+  <section class="panel" aria-labelledby="accounts-title" [attr.aria-busy]="busy()">
+    <header class="toolbar">
+      <h2 id="accounts-title">Accounts</h2>
+      <button type="button" [disabled]="busy()" (click)="load(offset())">Refresh</button>
+    </header>
+    @if (loadFailed()) {
+      <p class="empty" role="alert">
+        Couldn’t load accounts. Refresh to try again. If your admin session has expired, sign in
+        again.
+      </p>
+    } @else if (busy() && !rows().length) {
+      <p class="empty" role="status">Loading accounts…</p>
+    } @else if (!rows().length) {
+      <p class="empty">No accounts on this page.</p>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        aria-label="Accounts table, scroll horizontally if needed"
+      >
+        <table aria-labelledby="accounts-title">
+          <thead>
+            <tr>
+              <th scope="col">Account</th>
+              <th scope="col">Status</th>
+              <th scope="col">Roles</th>
+              <th scope="col">Paper profile request</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.id) {
+              <tr>
+                <th scope="row">
+                  <strong>{{ row.displayName || 'Unnamed account' }}</strong>
+                  <span class="muted email">{{ row.email }}</span>
+                  <small class="muted">{{
+                    row.requestCreated ? 'Signup request' : 'Direct account'
+                  }}</small>
+                </th>
+                <td>
+                  <span class="badge" [class.verified]="!row.disabledAt && row.emailConfirmed">
+                    {{
+                      row.disabledAt
+                        ? 'Disabled'
+                        : row.emailConfirmed
+                          ? 'Verified'
+                          : 'Email unverified'
+                    }}
+                  </span>
+                </td>
+                <td>
+                  <div class="badges">
+                    @for (role of row.roles; track role) {
+                      <span class="badge">{{ role }}</span>
+                    } @empty {
+                      <span class="muted">No assigned roles</span>
+                    }
+                  </div>
+                </td>
+                <td>
+                  @if (row.pending; as change) {
+                    <strong>Pending</strong>
+                    <span class="muted profile-name">{{
+                      change.accountType === 'paper'
+                        ? 'Paper trading'
+                        : change.accountType === 'risk'
+                          ? 'Risk controls'
+                          : change.accountType === 'research'
+                            ? 'Research'
+                            : change.accountType
+                    }}</span>
+                  } @else {
+                    <span class="muted">None</span>
+                  }
+                </td>
+                <td>
+                  @if (row.disabledAt) {
+                    <span class="muted">No actions</span>
+                  } @else if (row.requestCreated) {
+                    @if (row.pending; as change) {
+                      <button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="save(row, change.accountType, change.id)"
+                      >
+                        Apply requested profile
+                      </button>
+                    } @else {
+                      <span class="muted">User request required</span>
+                    }
+                  } @else {
+                    <div class="row-actions">
+                      <select
+                        #profile
+                        [attr.aria-label]="'Paper profile for ' + (row.displayName || row.email)"
+                      >
+                        <option value="research">Research</option>
+                        <option value="paper">Paper trading</option>
+                        <option value="risk">Risk controls</option>
+                      </select>
+                      <button type="button" [disabled]="busy()" (click)="save(row, profile.value)">
+                        Apply profile
+                      </button>
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <footer class="toolbar pagination" aria-label="Accounts pagination">
+      <span class="muted">{{
+        rows().length
+          ? 'Showing ' + (offset() + 1) + '–' + (offset() + rows().length)
+          : 'Page ' + (offset() / 50 + 1)
+      }}</span>
+      <div class="row-actions">
+        <button type="button" [disabled]="busy() || offset() === 0" (click)="load(offset() - 50)">
+          Previous
+        </button>
+        <button
+          type="button"
+          [disabled]="busy() || rows().length < 50"
+          (click)="load(offset() + 50)"
+        >
+          Next
+        </button>
+      </div>
+    </footer>
+  </section>
+</section>

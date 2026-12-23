@@ -7,6 +7,7 @@ import { HOSTED_TRADING_AUTH } from '../auth/trading-session.service';
 interface UserRow {
   id: string;
   email: string;
+  emailConfirmed: boolean;
   displayName: string;
   requestCreated: boolean;
   disabledAt: string | null;
@@ -16,58 +17,8 @@ interface UserRow {
 
 @Component({
   imports: [FormsModule],
-  template: `
-    <section>
-      <h1>Users &amp; Roles</h1>
-      <p>
-        Manage paper profiles only. Request-created users must first request the exact profile
-        change themselves.
-      </p>
-      @if (message()) {
-        <p role="status">{{ message() }}</p>
-      }
-      @for (row of rows(); track row.id) {
-        <article>
-          <h2>{{ row.displayName }}</h2>
-          <p>{{ row.email }} · {{ row.roles.join(', ') || 'No assigned roles' }}</p>
-          @if (row.disabledAt) {
-            <p>Disabled</p>
-          } @else if (row.requestCreated) {
-            @if (row.pending; as change) {
-              <p>Requested paper profile: {{ change.accountType }}</p>
-              <button
-                type="button"
-                [disabled]="busy()"
-                (click)="save(row, change.accountType, change.id)"
-              >
-                Apply requested profile
-              </button>
-            } @else {
-              <p>No user-authorized change pending.</p>
-            }
-          } @else {
-            <label
-              >Paper profile
-              <select #profile>
-                <option value="research">Research</option>
-                <option value="paper">Paper trading</option>
-                <option value="risk">Risk controls</option>
-              </select>
-            </label>
-            <button type="button" [disabled]="busy()" (click)="save(row, profile.value)">
-              Change paper profile
-            </button>
-          }
-        </article>
-      }
-      <button type="button" [disabled]="busy() || offset() === 0" (click)="load(offset() - 50)">
-        Previous
-      </button>
-      <button type="button" [disabled]="busy() || rows().length < 50" (click)="load(offset() + 50)">
-        Next
-      </button>
-    </section>
-  `,
+  templateUrl: './users-roles-page.html',
+  styleUrl: './users-roles-page.scss',
 })
 export class UsersRolesPage implements OnInit {
   private readonly http = inject(HttpClient);
@@ -76,6 +27,7 @@ export class UsersRolesPage implements OnInit {
   protected readonly message = signal('');
   protected readonly busy = signal(false);
   protected readonly offset = signal(0);
+  protected readonly loadFailed = signal(false);
 
   ngOnInit(): void {
     void this.load(0);
@@ -83,6 +35,7 @@ export class UsersRolesPage implements OnInit {
 
   protected async load(offset: number): Promise<void> {
     this.busy.set(true);
+    this.loadFailed.set(false);
     try {
       this.rows.set(
         await firstValueFrom(
@@ -91,7 +44,8 @@ export class UsersRolesPage implements OnInit {
       );
       this.offset.set(offset);
     } catch {
-      this.message.set('Users & Roles is unavailable for this admin session.');
+      this.rows.set([]);
+      this.loadFailed.set(true);
     } finally {
       this.busy.set(false);
     }

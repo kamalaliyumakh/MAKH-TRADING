@@ -1,0 +1,136 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+.directory {
+  display: grid;
+  gap: 1rem;
+  color: #eff5fb;
+}
+.intro h1 {
+  margin: 0.2rem 0;
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+}
+.intro p {
+  margin: 0;
+  color: #b8cadb;
+}
+.intro .eyebrow {
+  color: #ffb880;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.guidance,
+.notice {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: #13293b;
+  border-left: 0.2rem solid #ff9b55;
+  border-radius: 0.4rem;
+}
+.panel {
+  min-width: 0;
+  border: 1px solid #30475c;
+  border-radius: 0.85rem;
+  background: #101f2d;
+  overflow: hidden;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+.toolbar h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.pagination {
+  border-top: 1px solid #30475c;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  min-width: 47rem;
+  border-collapse: collapse;
+  text-align: left;
+}
+th,
+td {
+  padding: 0.8rem 1rem;
+  vertical-align: top;
+  border-top: 1px solid #2a4054;
+}
+thead {
+  color: #c3d2e1;
+  background: #172b3d;
+  font-size: 0.82rem;
+}
+tbody tr:nth-child(even) {
+  background: #132435;
+}
+tbody th {
+  font-weight: 400;
+}
+tbody th > *,
+.profile-name {
+  display: block;
+}
+.email {
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: #bacbdb;
+}
+.badges,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+.badge {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid #46617a;
+  border-radius: 1rem;
+  font-size: 0.8rem;
+}
+.badge.verified {
+  border-color: #3a7766;
+  color: #a4efcc;
+}
+button,
+select {
+  min-height: 44px;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #516b83;
+  border-radius: 0.45rem;
+  color: #f7fafc;
+  background: #192e42;
+  font: inherit;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: #254660;
+}
+button:disabled {
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 2px solid #ffb880;
+  outline-offset: -2px;
+}
+.empty {
+  margin: 0;
+  padding: 1rem;
+  color: #c3d2e1;
+}

@@ -1,23 +1,19 @@
 import { Component, isDevMode } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'makh-sign-in-page',
+  imports: [RouterLink],
   template: `
-    <section class="auth-handoff" aria-labelledby="demo-heading">
-      <p class="demo-label">MAKH Trading demo</p>
-      <h1 id="demo-heading">Continue to the MAKH portal</h1>
+    <section class="auth-handoff" aria-labelledby="sign-in-heading">
+      <p class="sign-in-label">MAKH Trading</p>
+      <h1 id="sign-in-heading">Sign in to MAKH Trading</h1>
       <p class="intro">Explore the scanner, risk controls, and reports with sample data.</p>
       <div class="actions">
-        <a class="primary-link" [href]="portalBase + '/login'">Sign in to the demo</a>
-        <a class="secondary-link" [href]="portalBase + '/enroll'">Set up an approved account</a>
+        <a class="primary-link" [href]="portalBase + '/login'">Sign in</a>
+        <a class="secondary-link" routerLink="/signup">Sign up</a>
       </div>
-      <aside class="disclosure" aria-label="Demo account limitations">
-        <strong>Temporary browser account</strong>
-        <p>
-          Use fictional details and a unique demo password. Your demo account is stored in this
-          browser tab, not on our server. The demo does not place trades or open brokerage accounts.
-        </p>
-      </aside>
+      <p class="disclosure">Paper trading only. No brokerage account or live trading access.</p>
     </section>
   `,
   styles: [
@@ -36,7 +32,7 @@ import { Component, isDevMode } from '@angular/core';
         background: #101d2a;
         color: #f2f6fc;
       }
-      .demo-label {
+      .sign-in-label {
         margin: 0 0 0.75rem;
         color: #ffb380;
         font-weight: 750;

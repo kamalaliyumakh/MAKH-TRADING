@@ -16,11 +16,11 @@ import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.se
       </div>
       <h1>Welcome back</h1>
       <p class="lede">
-        {{ hosted ? 'Sign in to your Trading account.' : 'Sign in to the demo portal.' }}
+        {{ hosted ? 'Sign in to your Trading account.' : 'Sign in to the local test portal.' }}
       </p>
       @if (!hosted) {
         <p class="boundary">
-          <strong>Demo only:</strong> this account is stored in this browser tab.
+          <strong>Local testing only:</strong> this account is stored in this browser tab.
         </p>
       }
       @if (verified()) {
@@ -50,7 +50,9 @@ import { HOSTED_TRADING_AUTH, TradingSessionService } from './trading-session.se
       <p class="secondary">
         <a [routerLink]="hosted ? '/recover-password' : '/forgot-password'">Forgot password?</a>
       </p>
-      @if (!hosted) {
+      @if (hosted) {
+        <p class="secondary">Need an account? <a href="/signup">Sign up</a></p>
+      } @else {
         <p class="secondary">Need an account? <a routerLink="/register">Register for UAT</a></p>
       }
     </article>

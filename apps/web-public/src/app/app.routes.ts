@@ -69,11 +69,12 @@ export const routes: Routes = [
     },
     loadComponent: () => import('./privacy-page').then((module) => module.PrivacyPage),
   },
+  { path: 'request-access', redirectTo: 'signup', pathMatch: 'full' },
   {
-    path: 'request-access',
-    title: 'Request Access — MAKH Trading',
+    path: 'signup',
+    title: 'Sign Up — MAKH Trading',
     data: {
-      description: 'Submit a minimal local-preview expression of interest in MAKH access.',
+      description: 'Sign up for paper trading access and verify your email.',
       robots: 'noindex,nofollow',
     },
     loadComponent: () => import('./request-access-page').then((module) => module.RequestAccessPage),
@@ -82,7 +83,7 @@ export const routes: Routes = [
     path: 'sign-in',
     title: 'Sign In — MAKH Trading',
     data: {
-      description: 'Continue to the future approved MAKH identity provider securely.',
+      description: 'Sign in to your MAKH Trading account.',
       robots: 'noindex,nofollow',
     },
     loadComponent: () => import('./sign-in-page').then((module) => module.SignInPage),

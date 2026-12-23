@@ -10,7 +10,7 @@ import { HOSTED_TRADING_AUTH } from './trading-session.service';
     <section aria-labelledby="account-heading">
       <h1 id="account-heading">Profile and settings</h1>
       @if (profile; as account) {
-        <p>This demo account is temporary and belongs to this browser tab.</p>
+        <p>This local test account is temporary and belongs to this browser tab.</p>
         <dl>
           <dt>Name</dt>
           <dd>{{ account.name }}</dd>
@@ -18,8 +18,8 @@ import { HOSTED_TRADING_AUTH } from './trading-session.service';
           <dd>{{ account.email }}</dd>
         </dl>
         <h2>Password</h2>
-        <p><a routerLink="/forgot-password">Reset demo password</a></p>
-        <p>The demo simulates password recovery and does not send email.</p>
+        <p><a routerLink="/forgot-password">Reset local test password</a></p>
+        <p>Local testing simulates password recovery and does not send email.</p>
       } @else {
         <p>Profile details and password changes aren’t available in this session.</p>
       }

@@ -138,6 +138,21 @@ describe('App', () => {
     expect(compiled.textContent).toContain('verify your request and send access updates');
   });
 
+  it('links from sign-in to hosted signup and keeps the old access URL working', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/sign-in');
+    await fixture.whenStable();
+    const main = (fixture.nativeElement as HTMLElement).querySelector('main');
+    expect(main?.querySelector('a[href="/signup"]')?.textContent).toContain('Sign up');
+    expect(main?.querySelector('a[href$="/login"]')?.textContent).toContain('Sign in');
+    expect(main?.querySelector('a[href$="/enroll"]')).toBeNull();
+    await router.navigateByUrl('/request-access');
+    await fixture.whenStable();
+    expect(router.url).toBe('/signup');
+    expect(main?.querySelector('h1')?.textContent).toContain('Sign up for MAKH Trading');
+  });
+
   it('validates required request-access fields without transmitting data', async () => {
     const fixture = TestBed.createComponent(App);
     await TestBed.inject(Router).navigateByUrl('/request-access');

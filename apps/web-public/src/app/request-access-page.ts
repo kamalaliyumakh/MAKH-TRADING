@@ -12,11 +12,12 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
     <article class="public-page request-page">
       <header class="page-hero">
         <p class="page-eyebrow">Paper-only access request</p>
-        <h1>Request access to MAKH</h1>
+        <h1>Sign up for MAKH Trading</h1>
         <p class="page-lede">
-          Tell us how to contact you and your general intended use. A request does not create a
-          brokerage account, guarantee access, or authorize live trading.
+          Choose the paper access you want, then verify your email. If approved, you’ll receive an
+          email with instructions to finish setting up your account.
         </p>
+        <p>Already have an account? <a routerLink="/sign-in">Sign in</a></p>
       </header>
 
       @if (state() === 'accepted') {

@@ -12,10 +12,10 @@ import { FoundationStatus } from '@makh/ui';
         <h1>Research momentum stocks with risk controls.</h1>
         <p class="lede">
           Explore the scanner, watch how risk controls work, and review a synthetic trading
-          portfolio. The demo uses sample data and does not place orders.
+          portfolio. Paper trading uses sample data and does not place orders.
         </p>
         <div class="actions">
-          <a class="primary" routerLink="/sign-in">Try the demo</a>
+          <a class="primary" routerLink="/sign-in">Sign in</a>
           <a class="secondary" routerLink="/platform">Explore the platform</a>
         </div>
       </div>

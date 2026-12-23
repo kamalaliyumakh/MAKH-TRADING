@@ -10,7 +10,7 @@ import { firstValueFrom } from 'rxjs';
   template: `
     <article class="auth-card">
       <h1>Set up your Trading account</h1>
-      <p>Use the email address approved for this demo.</p>
+      <p>Use the email address approved for paper trading access.</p>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }

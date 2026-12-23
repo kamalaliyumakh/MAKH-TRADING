@@ -63,7 +63,8 @@ const trustRank: Readonly<Record<EvidenceTrust, number>> = {
   Attributed: 2,
   'Low trust': 1,
 };
-const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// The API exposes an opaque .NET Guid, including deterministic synthetic identifiers.
+const guidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const hashPattern = /^[0-9a-f]{64}$/;
 const symbolPattern = /^[A-Z0-9.-]{1,10}$/;
 const chartTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -154,6 +155,7 @@ function isWorkspace(value: unknown, requestedSymbol: string): value is SymbolWo
     value['canSubmitOrder'] === false &&
     isString(value['securityId']) &&
     guidPattern.test(value['securityId']) &&
+    value['securityId'] !== '00000000-0000-0000-0000-000000000000' &&
     isString(value['companyName']) &&
     isString(value['venueMic']) &&
     ['Review only', 'Unavailable'].includes(String(value['tradability'])) &&

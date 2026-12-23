@@ -1,5 +1,6 @@
 .reports {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--makh-space-5);
 }
@@ -162,6 +163,7 @@ h2 {
   color: #9b2c2c;
 }
 .source-table {
+  max-width: 100%;
   width: 100%;
   min-width: 0;
   margin-top: 1rem;
@@ -196,6 +198,7 @@ h2 {
 .snapshot-id {
   margin: 0;
   font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 850px) {
   .summary-grid {
@@ -229,6 +232,7 @@ h2 {
   align-items: end;
   gap: 0.75rem;
   min-width: 0;
+  margin-inline: 0;
 }
 .report-filter label {
   display: grid;
@@ -237,4 +241,5 @@ h2 {
 .report-filter :is(input, button) {
   min-height: 2.75rem;
   padding: 0.35rem 0.6rem;
+  max-width: 100%;
 }

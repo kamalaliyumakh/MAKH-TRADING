@@ -5,7 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { SymbolWorkspacePage } from './symbol-workspace-page';
 
 const workspaceResponse = {
-  securityId: '2d6e4a5c-40f6-4f15-8c73-f408c02e2d5a',
+  securityId: '91000000-0000-0000-0000-000000000001',
   symbol: 'SYNB',
   companyName: 'Synthetic Biotech B',
   venueMic: 'XNAS',

@@ -133,6 +133,10 @@ describe('App', () => {
 
     expect(compiled.querySelectorAll('main h1')).toHaveLength(1);
     expect(compiled.querySelector('label[for="email"]')).toBeTruthy();
+    const country = compiled.querySelector<HTMLSelectElement>('select#country');
+    expect(country?.value).toBe('');
+    expect(country?.options.length).toBe(250);
+    expect(country?.querySelector('option[value="NG"]')?.textContent).toBe('Nigeria');
     expect(compiled.querySelector('input[type="checkbox"]')).toBeTruthy();
     expect(compiled.textContent).toContain('Do not submit passwords, broker credentials');
     expect(compiled.textContent).toContain('verify your request and send access updates');

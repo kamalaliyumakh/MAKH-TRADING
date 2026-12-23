@@ -2,6 +2,7 @@ import { Component, ElementRef, inject, signal, viewChild } from '@angular/core'
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { RequestAccessService } from './request-access.service';
+import { countryOptions } from './country-options';
 
 type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
 
@@ -56,7 +57,7 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
                     <li><a href="#email">Enter a valid email address.</a></li>
                   }
                   @if (invalid('country')) {
-                    <li><a href="#country">Enter your country or region.</a></li>
+                    <li><a href="#country">Select your country or region.</a></li>
                   }
                   @if (invalid('intendedUse')) {
                     <li><a href="#intended-use">Select a general intended use.</a></li>
@@ -98,15 +99,21 @@ type SubmitState = 'ready' | 'submitting' | 'accepted' | 'unavailable';
               </div>
               <div class="field">
                 <label for="country">Country or region</label>
-                <input
+                <select
                   id="country"
                   formControlName="country"
-                  autocomplete="country-name"
-                  maxlength="80"
+                  autocomplete="country"
+                  required
                   [attr.aria-invalid]="invalid('country')"
-                />
+                  [attr.aria-describedby]="invalid('country') ? 'country-error' : null"
+                >
+                  <option value="" disabled>Select a country or region</option>
+                  @for (country of countries; track country.code) {
+                    <option [value]="country.code">{{ country.name }}</option>
+                  }
+                </select>
                 @if (invalid('country')) {
-                  <small id="country-error">Enter your country or region.</small>
+                  <small id="country-error">Select your country or region.</small>
                 }
               </div>
               <div class="field">
@@ -191,6 +198,7 @@ export class RequestAccessPage {
   protected readonly retryAfterSeconds = signal(0);
   protected readonly showErrors = signal(false);
 
+  protected readonly countries = countryOptions;
   protected readonly form = new FormGroup({
     name: new FormControl('', {
       nonNullable: true,
@@ -202,7 +210,13 @@ export class RequestAccessPage {
     }),
     country: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(80)],
+      validators: [
+        Validators.required,
+        (control) =>
+          countryOptions.some(({ code }) => code === control.value)
+            ? null
+            : { unknownCountry: true },
+      ],
     }),
     experience: new FormControl('', { nonNullable: true }),
     intendedUse: new FormControl('', { nonNullable: true, validators: [Validators.required] }),

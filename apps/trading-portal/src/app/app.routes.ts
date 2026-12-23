@@ -5,7 +5,12 @@ import { SymbolWorkspacePage } from './symbol-workspace/symbol-workspace-page';
 import { TradingPage } from './trading/trading-page';
 import { RiskConsolePage } from './risk-console/risk-console-page';
 import { JournalPage } from './journal/journal-page';
-import { demoOnlyGuard, hostedOnlyGuard, localUatAuthGuard } from './auth/auth.guard';
+import {
+  demoOnlyGuard,
+  hostedOnlyGuard,
+  localUatAuthGuard,
+  usersRolesGuard,
+} from './auth/auth.guard';
 import { LoginPage } from './auth/login-page';
 import { RegisterPage } from './auth/register-page';
 import { VerifyEmailPage } from './auth/verify-email-page';
@@ -30,7 +35,7 @@ export const routes: Routes = [
   },
   {
     path: 'app/admin/users',
-    canActivate: [localUatAuthGuard],
+    canActivate: [localUatAuthGuard, usersRolesGuard],
     loadComponent: () =>
       import('./administration/users-roles-page').then((page) => page.UsersRolesPage),
     title: 'Users & Roles — MAKH Trading',

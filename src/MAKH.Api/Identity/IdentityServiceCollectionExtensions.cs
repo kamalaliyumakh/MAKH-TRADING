@@ -62,6 +62,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<ProvisionalTradingAccess>();
         services.AddScoped<LocalPasswordRecovery>();
         services.AddScoped<LocalPasswordSignIn>();
+        services.AddSingleton<LocalBrowserSession>();
         services.AddScoped<LocalAccessTokenIssuer>();
         services.AddHttpClient<IdentityMessageDelivery>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

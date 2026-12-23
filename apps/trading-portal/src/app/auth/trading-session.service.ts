@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
-import { Injectable, InjectionToken, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { DestroyRef, Injectable, InjectionToken, inject } from '@angular/core';
+import { firstValueFrom, from, switchMap, timeout } from 'rxjs';
 
 export const HOSTED_TRADING_AUTH = new InjectionToken<boolean>('Hosted Trading authentication', {
   providedIn: 'root',
@@ -27,6 +27,10 @@ const adminProfile = /^\/api\/v1\/administration\/users\/[a-f0-9-]{36}\/paper-pr
 @Injectable({ providedIn: 'root' })
 export class TradingSessionService {
   private readonly http = inject(HttpClient);
+  private readonly document = inject(DOCUMENT);
+  private restoring: Promise<boolean> | null = null;
+  private ending = false;
+  private lastActivity = 0;
   private challengeId: string | null = null;
   private codeDeadline = 0;
   private accessToken: string | null = null;
@@ -34,11 +38,88 @@ export class TradingSessionService {
   adminMfaAvailable = false;
   adminElevated = false;
 
+  constructor() {
+    const browser = this.document.defaultView;
+    if (!browser || !inject(HOSTED_TRADING_AUTH)) return;
+    const noteActivity = () => {
+      if (this.document.visibilityState === 'visible') this.lastActivity = Date.now();
+    };
+    const activity = ['pointerdown', 'keydown', 'touchstart'] as const;
+    for (const event of activity)
+      this.document.addEventListener(event, noteActivity, { passive: true });
+    const timer = browser.setInterval(() => {
+      if (
+        this.accessToken &&
+        !this.challengeId &&
+        this.document.visibilityState === 'visible' &&
+        Date.now() - this.lastActivity < 5 * 60_000 &&
+        this.expiresAt - Date.now() < 5 * 60_000
+      ) {
+        void this.restore();
+      }
+    }, 60_000);
+    inject(DestroyRef).onDestroy(() => {
+      for (const event of activity) this.document.removeEventListener(event, noteActivity);
+      browser.clearInterval(timer);
+    });
+  }
+
   get token(): string | null {
     return Date.now() < this.expiresAt ? this.accessToken : null;
   }
 
+  ensureSession(): boolean | Promise<boolean> {
+    return this.token ? true : this.restore();
+  }
+
+  private restore(): Promise<boolean> {
+    if (this.challengeId || this.ending) return Promise.resolve(false);
+    return (this.restoring ??= this.restoreFromCookie().finally(() => {
+      this.restoring = null;
+    }));
+  }
+
+  private async restoreFromCookie(): Promise<boolean> {
+    try {
+      const result = await firstValueFrom(
+        this.http
+          .post<{
+            accessToken: string;
+            expiresIn: number;
+            adminMfaAvailable: boolean;
+            adminElevated: boolean;
+          }>('/auth/local/browser-session/refresh', null, { headers: { 'X-MAKH-Session': '1' } })
+          .pipe(timeout(5000)),
+      );
+      this.setAccessToken(result);
+      this.adminMfaAvailable = result.adminMfaAvailable === true;
+      this.adminElevated = result.adminElevated === true;
+      return true;
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status === 401) this.clear();
+      return false;
+    }
+  }
+
+  async endBrowserSession(): Promise<void> {
+    this.ending = true;
+    try {
+      await this.restoring;
+      await firstValueFrom(
+        this.http
+          .post('/auth/local/browser-session/logout', null, {
+            headers: { 'X-MAKH-Session': '1' },
+          })
+          .pipe(timeout(5000)),
+      );
+      this.clear();
+    } finally {
+      this.ending = false;
+    }
+  }
+
   async begin(email: string, password: string): Promise<void> {
+    if (this.restoring) await this.restoring;
     this.clear();
     const result = await firstValueFrom(
       this.http.post<{ challengeId: string; expiresIn: number }>('/auth/local/sign-in', {
@@ -97,8 +178,8 @@ export class TradingSessionService {
     this.adminMfaAvailable = session?.adminMfaAvailable === true;
     if (!this.adminMfaAvailable && (!session?.accountId || session.accountMode !== 'paper'))
       throw new Error('No active paper account');
-    this.accessToken = result.accessToken;
-    this.expiresAt = Date.now() + result.expiresIn * 1000;
+    this.setAccessToken(result);
+    this.lastActivity = Date.now();
   }
 
   async setupAuthenticator(): Promise<string> {
@@ -136,6 +217,7 @@ export class TradingSessionService {
     this.codeDeadline = 0;
     this.accessToken = null;
     this.expiresAt = 0;
+    this.lastActivity = 0;
     this.adminMfaAvailable = false;
     this.adminElevated = false;
   }
@@ -163,9 +245,13 @@ export const tradingReadInterceptor: HttpInterceptorFn = (request, next) => {
     (request.method === 'PUT' && adminProfile.test(request.url));
   if (!allowed && !authenticatorRoute && !adminRoute) return next(request);
   const session = inject(TradingSessionService);
-  if (adminRoute && !session.adminElevated) return next(request);
-  const token = session.token;
-  return next(
-    token ? request.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : request,
-  );
+  const send = () => {
+    const token = adminRoute && !session.adminElevated ? null : session.token;
+    return next(
+      token ? request.clone({ setHeaders: { Authorization: 'Bearer ' + token } }) : request,
+    );
+  };
+  return session.token || authenticatorRoute
+    ? send()
+    : from(Promise.resolve(session.ensureSession())).pipe(switchMap(send));
 };

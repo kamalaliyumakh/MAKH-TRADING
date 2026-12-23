@@ -44,7 +44,7 @@ describe('App', () => {
 
 describe('Hosted sidebar navigation', () => {
   it('keeps the outlet mounted from sign-in through all three account reads', async () => {
-    const session = { token: '' };
+    const session = { token: '', ensureSession: () => !!session.token };
     TestBed.configureTestingModule({
       imports: [App],
       providers: [

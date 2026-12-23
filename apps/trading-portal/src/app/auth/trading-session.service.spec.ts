@@ -45,6 +45,19 @@ describe('TradingSessionService', () => {
     admin.flush({});
     service.clear();
     expect(service.token).toBeNull();
+    const restore = service.ensureSession();
+    expect(service.ensureSession()).toBe(restore);
+    const refresh = requests.expectOne('/auth/local/browser-session/refresh');
+    expect(refresh.request.headers.get('X-MAKH-Session')).toBe('1');
+    refresh.flush({
+      accessToken: 'restored-jwt',
+      expiresIn: 600,
+      adminMfaAvailable: true,
+      adminElevated: false,
+    });
+    expect(await restore).toBe(true);
+    expect(service.token).toBe('restored-jwt');
+    expect(service.adminElevated).toBe(false);
     requests.verify();
   });
 });

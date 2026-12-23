@@ -95,7 +95,7 @@ export class App {
       this.serverSessionSeen = false;
       this.canReviewAccess.set(false);
       this.canManageUsers.set(false);
-      this.trading?.clear();
+      if (this.trading) await this.trading.endBrowserSession();
       await this.auth.logout(this.router);
     } catch {
       this.signOutError.set('Sign-out could not be confirmed. Try again.');

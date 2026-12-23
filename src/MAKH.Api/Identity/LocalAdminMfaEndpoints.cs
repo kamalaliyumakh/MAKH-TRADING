@@ -95,6 +95,7 @@ internal static class LocalAdminMfaEndpoints
             return Unavailable();
         var token = issuer.Issue(user.Id, stamp, adminAuthenticatorVerified: true);
         await tx.CommitAsync(ct);
+        http.RequestServices.GetRequiredService<LocalBrowserSession>().Elevate(http, user.Id, stamp);
         return Results.Ok(new { accessToken = token, expiresIn = 600 });
     }
 

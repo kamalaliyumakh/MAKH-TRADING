@@ -465,7 +465,10 @@ public sealed class LocalRegistrationIntegrationTests
         await using var localAdminFactory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
                 new Dictionary<string, string?> { ["LocalIdentity:AdminMfaEnabled"] = "true" })));
-        using var localAdmin = localAdminFactory.CreateClient();
+        using var localAdmin = localAdminFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+        });
         using var credentials = await localAdmin.PostAsJsonAsync("/auth/local/sign-in", new
         { email = registration.email, password = replacement });
         Assert.Equal(HttpStatusCode.Accepted, credentials.StatusCode);
@@ -473,6 +476,7 @@ public sealed class LocalRegistrationIntegrationTests
         using var emailOtp = await localAdmin.PostAsJsonAsync("/auth/local/sign-in/verify",
             new { challengeId = adminChallenge, code = delivery.Code });
         Assert.Equal(HttpStatusCode.OK, emailOtp.StatusCode);
+        Assert.False(emailOtp.Headers.Contains("Set-Cookie"));
         var baseToken = (await emailOtp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
         using var beforeMfa = await SendBearerAsync(localAdmin, HttpMethod.Get, "/api/v1/administration/users", baseToken);
         Assert.Equal(HttpStatusCode.Forbidden, beforeMfa.StatusCode);
@@ -487,6 +491,11 @@ public sealed class LocalRegistrationIntegrationTests
         using var stepUp = await SendBearerAsync(localAdmin, HttpMethod.Post,
             "/auth/local/admin-mfa/verify", setupToken, new { code = authenticatorCode });
         Assert.Equal(HttpStatusCode.OK, stepUp.StatusCode);
+        var browserCookie = Assert.Single(stepUp.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("max-age=1800", browserCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", browserCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", browserCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", browserCookie, StringComparison.OrdinalIgnoreCase);
         var adminJwt = (await stepUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
         using var usersPage = await SendBearerAsync(localAdmin, HttpMethod.Get, "/api/v1/administration/users", adminJwt);
         Assert.Equal(HttpStatusCode.OK, usersPage.StatusCode);
@@ -497,6 +506,26 @@ public sealed class LocalRegistrationIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, replayMfa.StatusCode);
         using var noReenrollment = await SendBearerAsync(localAdmin, HttpMethod.Post, "/auth/local/admin-mfa/setup", adminJwt);
         Assert.Equal(HttpStatusCode.Conflict, noReenrollment.StatusCode);
+        using var noProof = await localAdmin.PostAsync("/auth/local/browser-session/refresh", null);
+        Assert.Equal(HttpStatusCode.BadRequest, noProof.StatusCode);
+        using var refreshed = await BrowserSessionAsync(localAdmin, "refresh");
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var restored = await refreshed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(restored.GetProperty("adminElevated").GetBoolean());
+        using var restoredPage = await SendBearerAsync(localAdmin, HttpMethod.Get, "/api/v1/administration/users",
+            restored.GetProperty("accessToken").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, restoredPage.StatusCode);
+        using var browserLogout = await BrowserSessionAsync(localAdmin, "logout");
+        Assert.Equal(HttpStatusCode.NoContent, browserLogout.StatusCode);
+        using var afterLogout = await BrowserSessionAsync(localAdmin, "refresh");
+        Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    private static async Task<HttpResponseMessage> BrowserSessionAsync(HttpClient client, string action)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/auth/local/browser-session/{action}");
+        request.Headers.Add("X-MAKH-Session", "1");
+        return await client.SendAsync(request);
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350",

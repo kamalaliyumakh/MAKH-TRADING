@@ -124,6 +124,7 @@ internal static class LocalRegistrationEndpoints
     private static void MapSignIn(WebApplication app)
     {
         if (!app.Configuration.GetValue<bool>("LocalIdentity:SignInEnabled")) return;
+        LocalBrowserSession.Map(app);
 
         app.MapGet("/auth/local/session", async (HttpContext context, IConfiguration configuration,
             ILocalPermissionReader permissions, CancellationToken ct) =>
@@ -201,13 +202,18 @@ internal static class LocalRegistrationEndpoints
             }
         });
         group.MapPost("/sign-in/verify", async (VerifyRequest input, LocalPasswordSignIn signIn,
+            LocalBrowserSession browser, ILocalPermissionReader permissions, IConfiguration configuration,
             HttpContext context, CancellationToken cancellationToken) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var token = await signIn.CompleteAsync(input.ChallengeId, input.Code, cancellationToken);
-            return token is null
-                ? Results.BadRequest(new { message = "The sign-in code is invalid or expired." })
-                : Results.Ok(new { accessToken = token, tokenType = "Bearer", expiresIn = 600 });
+            var completed = await signIn.CompleteAsync(input.ChallengeId, input.Code, cancellationToken);
+            if (completed is null)
+                return Results.BadRequest(new { message = "The sign-in code is invalid or expired." });
+            if (!LocalAdminMfaEndpoints.Enabled(configuration) ||
+                !await permissions.HasPermissionAsync(completed.UserId,
+                    AuthorizationPolicies.AdministrationAccess, cancellationToken))
+                browser.Start(context, completed.UserId, completed.SecurityStamp);
+            return Results.Ok(new { accessToken = completed.Token, tokenType = "Bearer", expiresIn = 600 });
         });
     }
 

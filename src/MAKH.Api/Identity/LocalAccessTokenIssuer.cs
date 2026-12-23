@@ -12,7 +12,8 @@ internal sealed class LocalAccessTokenIssuer(IConfiguration configuration, TimeP
     internal static string PasswordRevision(string stamp) => Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp)));
 
-    public string Issue(Guid userId, string securityStamp, bool adminAuthenticatorVerified = false)
+    public string Issue(Guid userId, string securityStamp, bool adminAuthenticatorVerified = false,
+        DateTimeOffset? authenticatorVerifiedAt = null)
     {
         if (userId == Guid.Empty) throw new ArgumentException("User ID is required.", nameof(userId));
         var key = Convert.FromBase64String(configuration["LocalIdentity:JwtSigningKey"] ?? string.Empty);
@@ -29,7 +30,7 @@ internal sealed class LocalAccessTokenIssuer(IConfiguration configuration, TimeP
                 [PlatformClaims.AuthenticationMethod] = adminAuthenticatorVerified
                     ? new[] { "pwd", "email_otp", "mfa" }
                     : new[] { "pwd", "email_otp" },
-                [PlatformClaims.AuthenticationTime] = now.ToUnixTimeSeconds(),
+                [PlatformClaims.AuthenticationTime] = (authenticatorVerifiedAt ?? now).ToUnixTimeSeconds(),
                 [PasswordRevisionClaim] = PasswordRevision(securityStamp),
             },
             IssuedAt = now.UtcDateTime,

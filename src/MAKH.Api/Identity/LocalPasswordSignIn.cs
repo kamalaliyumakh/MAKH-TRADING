@@ -68,7 +68,7 @@ internal sealed class LocalPasswordSignIn(
         return challenge.ChallengeId;
     }
 
-    public async Task<string?> CompleteAsync(Guid challengeId, string code, CancellationToken cancellationToken = default)
+    public async Task<CompletedSignIn?> CompleteAsync(Guid challengeId, string code, CancellationToken cancellationToken = default)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         var user = await (
@@ -86,8 +86,11 @@ internal sealed class LocalPasswordSignIn(
             return null;
         }
 
-        var token = tokens.Issue(user.Id, await users.GetSecurityStampAsync(user));
+        var stamp = await users.GetSecurityStampAsync(user);
+        var token = tokens.Issue(user.Id, stamp);
         await transaction.CommitAsync(cancellationToken);
-        return token;
+        return new CompletedSignIn(user.Id, stamp, token);
     }
+
+    internal sealed record CompletedSignIn(Guid UserId, string SecurityStamp, string Token);
 }
